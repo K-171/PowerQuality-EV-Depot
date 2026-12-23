@@ -12,6 +12,7 @@
 \usepackage{amsmath,amssymb}
 \usepackage[left=2.5cm,right=2.5cm,top=2.8cm,bottom=2.6cm]{geometry}
 \usepackage{graphicx}
+\usepackage{float}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
@@ -99,7 +100,7 @@ Residual Current Device Selection under Smooth DC Leakage}\\[12pt]
 \small\sffamily\color{black!75}
 A complete engineering study of a \textbf{590~kVA} three-phase EV fast-charging depot:
 derivation of the harmonic distortion metrics, a reproducible \texttt{numpy}/\texttt{scipy.fft}
-simulation of an Active Harmonic Filter, and a rigorous treatment of the magnetic
+simulation of an Active Harmonic Filter, and a treatment, backed by a hysteretic core model, of the magnetic
 desensitisation (``blinding'') of Type~A residual current devices under smooth DC
 earth leakage.
 \end{minipage}\\[2.4cm]
@@ -109,7 +110,7 @@ earth leakage.
 {\sffamily\color{gr} Q1 Energy Portfolio \quad$\cdot$\quad July 2026 (revised December 2026)}
 \vfill
 {\footnotesize\sffamily\color{gr} All figures and numerical results in this report are reproducible from\\
-\texttt{src/ahf\_thd\_simulation.py} in the accompanying repository.}
+\texttt{src/ahf\_thd\_simulation.py} and \texttt{src/rcd\_magnetics\_simulation.py} in the accompanying repository.}
 \end{center}
 \end{titlepage}
 
@@ -151,7 +152,8 @@ residual current devices. This report treats both, and shows where they intersec
         by control bandwidth and transport delay rather than assumed perfect.
   \item Simulation results, with a numerical verification of the FFT pipeline and a compliance check
         against IEEE 519-2022 and EN 50160.
-  \item The magnetics of Type~A RCD blinding under smooth DC, and a comparison of the
+  \item The magnetics of Type~A RCD blinding under smooth DC, a hysteretic core and fluxgate
+        simulation, and a comparison of the
         Type~A + RDC-DD and Type~B architectures.
 \end{enumerate}
 
@@ -602,8 +604,8 @@ direct signature of the transport delay $T_d$, not of insufficient converter rat
 \begin{warnbox}
 \textbf{The failure mode in one sentence.} A Type~A RCD subjected to more than a few
 milliamps of \emph{smooth} DC residual current does not fail loudly --- it silently re-rates
-itself upward, so a device stamped \textbf{30~mA} may only respond at several hundred
-milliamps, while continuing to pass its own test button and a standard AC RCD tester.
+itself upward, so a device stamped \textbf{30~mA} may need 50~mA, 100~mA or more to respond,
+while continuing to pass its own test button and a standard AC RCD tester.
 \end{warnbox}
 
 \section{Where the smooth DC comes from}
@@ -680,13 +682,13 @@ Taking the ratio of the two fields, the geometry cancels \emph{exactly}:
 \end{equation}}
 
 \begin{keybox}
-\textbf{The severity of DC blinding does not depend on core size --- only on the ratio of the
+\textbf{The relative DC bias does not depend on core size --- only on the ratio of the
 DC leakage to the RCD's rated sensitivity.} And the ratio inverts the intuition:
-\textbf{the more sensitive the RCD, the more vulnerable it is}. Fitting a 10~mA device
+\textbf{the more sensitive the RCD, the larger the relative bias}. Section~6.9 computes the resulting trip currents. Fitting a 10~mA device
 ``to be safer'' around DC leakage makes matters worse, not better.
 \end{keybox}
 
-\begin{table}[h!]\centering\small\sffamily
+\begin{table}[H]\centering\small\sffamily
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
 $I_{DC}$ & \textbf{10~mA RCD} & \textbf{30~mA RCD} & \textbf{100~mA RCD} & \textbf{300~mA RCD} \\
@@ -698,8 +700,8 @@ $I_{DC}$ & \textbf{10~mA RCD} & \textbf{30~mA RCD} & \textbf{100~mA RCD} & \text
 \bottomrule
 \end{tabular}
 \caption{$H_{DC}/H_{AC,pk}$ as a function of smooth DC leakage and RCD sensitivity. At 60~mA of
-smooth DC on a 30~mA device the DC field \emph{exceeds} the entire AC peak field: the flux
-excursion never crosses zero and the core operates permanently in one quadrant.}
+smooth DC on a 30~mA device the DC field \emph{exceeds} the entire AC peak field: the
+magnetising field never changes sign and the core is driven permanently from one side.}
 \end{table}
 
 \section{Step 3 --- Permeability collapse, not bulk saturation}
@@ -707,7 +709,7 @@ excursion never crosses zero and the core operates permanently in one quadrant.}
 Most treatments become sloppy here, so let us be precise. \textbf{Reaching $B_s \approx 1.2$~T
 requires far more current than 6~mA:}
 
-\begin{table}[h!]\centering\small\sffamily
+\begin{table}[H]\centering\small\sffamily
 \begin{tabular}{@{}rrr@{}}
 \toprule
 $\mu_i$ & $H$ at $B_s = 1.2$~T & equivalent $I_{DC}$ \\
@@ -750,19 +752,19 @@ IEC 61008-1 cl.~9.9.3 as the superimposed smooth DC under which a Type~A must st
 
 \section{Step 4 --- The observable consequence}
 
-From (6.2), the trip signal is proportional to $\mu_\Delta$, so
+From (6.2), the trip signal is proportional to $\mu_\Delta$. For a \emph{fixed} fault current,
 \eqbox{\begin{equation}
-I_{trip,\text{effective}} \;\propto\; \frac{1}{\mu_\Delta(H_{DC})}
+\frac{\Delta B(I_{DC})}{\Delta B(0)} \;=\; \frac{\mu_\Delta(H_{DC})}{\mu_\Delta(0)}
 \end{equation}}
-If the DC bias halves $\mu_\Delta$, the device needs twice the AC residual current to trip. A
-factor-of-five reduction turns a nameplate 30~mA device into one that responds at
-$\approx$~150~mA.
+It is tempting to conclude $I_{trip,\text{effective}} \propto 1/\mu_\Delta$. \textbf{That overestimates the threshold
+for an AC fault}: a larger AC fault swings the core back out of its biased region and recovers permeability. The
+threshold must be solved on the actual hysteresis loop (Section~6.9).
 
 \begin{warnbox}
 The 30~mA threshold is chosen with reference to the body-current/time zones of
 \textbf{IEC 60479-1}, to keep a shock event out of zone AC-4 (where ventricular fibrillation
 becomes probable) for realistic disconnection times. A device that has silently re-rated itself
-into the hundreds of milliamps no longer provides \emph{additional protection against direct
+to 50--100~mA or more no longer provides \emph{additional protection against direct
 contact} in any meaningful sense --- while remaining fully compliant-looking in the
 distribution board.
 \end{warnbox}
@@ -820,6 +822,75 @@ electronics, and must be specified with attention to their behaviour on loss of 
 An \textbf{RDC-DD to IEC 62955} uses the same fluxgate principle, but as a dedicated,
 simplified, DC-only detector with a single fixed 6~mA threshold, built into the EVSE.
 
+\section{Numerical Verification: Hysteretic Core \& Fluxgate Simulation}
+
+\texttt{src/rcd\_magnetics\_simulation.py} integrates a \textbf{Jiles-Atherton} hysteresis model on the toroid of
+Section~6.2 ($l_e = 62.83$~mm, $A_e = 37.5$~mm$^2$). The nominal core has $B_s = 1.2$~T, $H_c = 0.47$~A/m,
+$B_r/B_s = 0.60$ and $\mu_i \approx 106\,000$. For each $I_{DC}$ the script finds the steady-state minor loop, then
+solves for the fault current that restores the zero-bias flux swing. The rectified volt-seconds of one cycle are
+$2N_sA_e\Delta B_{pp}$, so the flux-swing and volt-second criteria are identical.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\textwidth]{../figures/fig5_rcd_bh_loops.png}
+\caption{Left: major loop and steady-state minor loops of a 30~mA rms sinusoidal fault under increasing smooth
+DC. Right: open-circuit secondary EMF. The amplitude collapses and the two half-cycles become unequal.}
+\end{figure}
+
+\begin{table}[H]\centering\small\sffamily
+\begin{tabular}{@{}rrlrl@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Sinusoidal AC fault}} & \multicolumn{2}{c}{\textbf{Pulsating DC fault}} \\
+$I_{DC}$ & swing kept & $I_{trip,\text{eff}}$ [mA] & swing kept & $I_{trip,\text{eff}}$ [mA] \\
+\midrule
+0~mA  & 100~\% & 30.0 & 100~\% & 30.0 \\
+\textbf{6~mA}  & 96~\% & \textbf{30.7} (30.5--30.9) & 80~\% & \textbf{37.4} (35.5--39.7) \\
+30~mA & 38~\% & 41.6 (39--43) & 41~\% & 71.9 (58--109) \\
+\textbf{48~mA} & 19~\% & \textbf{52.6} (49--54) & 28~\% & \textbf{108.8} (77--300) \\
+60~mA & 14~\% & 60.3 (56--62) & 22~\% & 144.9 (91 to $>$700) \\
+\bottomrule
+\end{tabular}
+\caption{Computed effective trip current (rms) of a 30~mA Type~A device. The pulsating fault is half-wave rectified,
+with the same polarity as $I_{DC}$. Ranges: six other materials meeting the same loop criteria.}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\textwidth]{../figures/fig6_rcd_blinding_threshold.png}
+\caption{Left: effective incremental permeability relative to zero bias. Right: effective trip current of 10, 30 and
+100~mA devices built on the same core. The red line is the approximate start of IEC 60479-1 zone AC-4 for long
+exposures.}
+\end{figure}
+
+\begin{keybox}
+\textbf{At 6~mA the loss is modest}, and visible mainly on the pulsating fault: consistent with a qualification
+limit, not with the point where protection disappears. \textbf{At 48~mA} (twelve chargers at 4~mA) the AC swing has
+collapsed to 19~\%. Dividing by $\mu_\Delta$ would predict 157~mA; the solved threshold is 53~mA, already above the
+$\approx$~40~mA start of zone AC-4 for exposures beyond about 3~s. \textbf{The pulsating fault is the dangerous
+case}: a unipolar fault cannot pull the core back, and its threshold runs away.
+
+\medskip
+For AC faults, more sensitive devices do blind earlier: a 50~\% rise in threshold takes 17~mA of DC at 10~mA, 36~mA
+at 30~mA and more than 100~mA at 100~mA. For pulsating faults this ordering does not hold (10, 12 and 5~mA), because a
+100~mA unipolar fault already works close to the knee.
+\end{keybox}
+
+\textbf{Fluxgate channel.} The core is driven at 2~kHz, 18~A/m peak (about $38\,H_c$), and \texttt{scipy.fft} is applied
+to the sense voltage over an integer number of cycles. At $I_{DC} = 0$ the even harmonics are at the numerical noise
+floor (below $-300$~dB). With DC, the second harmonic is \textbf{signed} and \textbf{linear}: 16.9~mV/mA for 20 sense
+turns, within 0.04~\% up to $\pm30$~mA. At 6~mA it reaches 1.03~\% of the fundamental.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\textwidth]{../figures/fig7_typeb_fluxgate.png}
+\caption{Type~B fluxgate channel. Left: sense-voltage spectrum without DC and with 6~mA. Right: synchronously
+demodulated second harmonic.}
+\end{figure}
+
+\begin{warnbox}
+\textbf{Scope of this model.} The Jiles-Atherton parameters are \emph{representative} of a soft nanocrystalline
+toroid, chosen on loop shape only; they are not a fit to a product. The model is rate-independent (no eddy currents),
+noise-free, and ignores the relay mechanics and the secondary circuit. \textbf{Real manufacturer-specific trip curves
+depend on the ribbon anneal and on the relay.} Read trends and orders of magnitude, not trip currents.
+\end{warnbox}
+
 % ================================================================ CH 7 ======
 \chapter{Architecture Comparison and Selection}
 
@@ -864,7 +935,8 @@ An RDC-DD guarantees that \textbf{one charger} contributes less than 6~mA of smo
 nothing about \textbf{twelve Mode~3 chargers on one busbar}. Leakage currents in the PE conductor
 \textbf{sum arithmetically}. Twelve compliant chargers, each sitting at a perfectly legal 4~mA,
 present \textbf{48~mA of smooth DC} to any shared upstream 30~mA Type~A RCD --- eight times its
-qualification limit, and $48/(\sqrt2\times30) = 113~\%$ of the peak AC field it is supposed to be sensing.
+qualification limit, and $48/(\sqrt2\times30) = 113~\%$ of the peak AC field it is supposed to be sensing. In the
+model of Section~6.9 the effective trip current becomes $\approx$~53~mA (AC fault) or $\approx$~110~mA (pulsating).
 
 \medskip
 \textbf{Design rule: every RCD in series with a potential smooth-DC source must itself be
@@ -956,7 +1028,7 @@ loading are the subject of the Q2 study.
 
 \section{Conclusion}
 
-A 590~kVA EV fast-charging depot behind a typical 1000~kVA / 6~\% transformer produces
+A 590~kVA EV fast-charging depot behind an MV grid, 1000~kVA / 6~\% transformer, and $\sim$30~m LV feeder produces
 $\mathrm{THD}_I = 18.9~\%$ and drives the busbar to $\mathrm{THD}_V = 7.9~\%$. The total is just inside the
 8~\% limit of IEEE 519-2022 and EN 50160, but the depot fails IEEE 519 on the individual 5th-harmonic voltage
 (5.6~\% against 5~\%), on TDD and on every current band checked. A 200~A Active Harmonic Filter with a 2~kHz
@@ -966,8 +1038,9 @@ background alone accounts for 1.93~\%, which is outside the depot's control.
 
 Three results generalise beyond this case: distortion at the PCC scales as $K_v/R_{sce}$ with an
 $h^2$-weighted load signature; AHF residual grows \emph{linearly} with harmonic order from
-transport delay alone; and RCD blinding severity depends only on $I_{DC}/(\sqrt2 I_{\Delta n})$,
-making the most sensitive devices the most vulnerable and making \textbf{Type~B the right choice for any
+transport delay alone; and the relative DC bias of an RCD depends only on
+$I_{DC}/(\sqrt2 I_{\Delta n})$. In a representative hysteretic core, 48~mA of smooth DC raises the trip current of a 30~mA
+Type~A device to about 53~mA (AC fault) or 110~mA (pulsating DC fault), making \textbf{Type~B the right choice for any
 shared upstream device in a multi-charger depot}.
 
 % ============================================================== APPENDIX ====
@@ -991,7 +1064,7 @@ Delay penalty & $A(h)|_{g=1} = 2|\sin(\theta_h/2)| \approx h\omega_1 T_d$ & (4.4
 AHF rating & $I_{AHF,rms} = \sqrt{\sum_{h\geq2} g_h^2 I_h^2}$ & --- \\
 RCD field & $H = i_\Delta/l_e$, $\;l_e = \pi(OD+ID)/2$ & (6.1) \\
 RCD trip signal & $e_s = -N_s A_e \mu_0 \mu_\Delta(H)\,\mathrm{d}H/\mathrm{d}t$ & (6.2) \\
-Blinding severity & $H_{DC}/H_{AC,pk} = I_{DC}/(\sqrt2 I_{\Delta n})$ & (6.3) \\
+Relative DC bias & $H_{DC}/H_{AC,pk} = I_{DC}/(\sqrt2 I_{\Delta n})$ & (6.3) \\
 PFC resonance & $h_{res} \approx \sqrt{S_{sc}/Q_c}$ & --- \\
 \bottomrule
 \end{tabularx}
@@ -1017,7 +1090,7 @@ IEC 62423 & Type F and Type B RCDs; Type B response to residual DC and to AC up 
 IEC 62955 & RDC-DD for Mode 3 EV charging; 6~mA smooth-DC threshold \\
 IEC 61851-1 / -23 & Mode 3 and Mode 4 charging architectures \\
 IEC 61557-8 & Insulation monitoring devices for IT systems \\
-IEC 60479-1 & Body-current / time zones underlying the 30~mA choice \\
+IEC 60479-1 & Body-current / time zones underlying the 30~mA choice; curve c1 \\
 \bottomrule
 \end{tabularx}
 \caption{Standards referenced in this report.}

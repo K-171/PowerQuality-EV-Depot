@@ -93,17 +93,18 @@ The severity ratio is beautifully simple and completely geometry-independent:
 
 H_dc / H_ac,peak = I_dc / (√2 · I_Δn)
 
-60 mA of DC on a 30 mA RCD → 141 %. The flux excursion never crosses zero.
+60 mA of DC on a 30 mA RCD → 141 %. The magnetising field never changes sign.
 
 The incremental permeability collapses, the trip signal collapses with it, and the device silently
-re-rates itself upward. A 30 mA RCD that only responds at 150 mA.
+re-rates itself upward. In my hysteresis model of a representative core, 48 mA of DC moves a 30 mA RCD to
+about 53 mA for an AC fault, and to about 110 mA for a pulsating DC one.
 
 **It still passes its own test button. It still passes a standard AC RCD tester** — because the
 vehicle is unplugged when you test it.
 
 Two counter-intuitive consequences:
 
-▪ **More sensitive RCDs are MORE vulnerable.** 6 mA of DC is 14 % of the peak field on a 30 mA
+▪ **More sensitive RCDs are MORE vulnerable** (for AC faults). 6 mA of DC is 14 % of the peak field on a 30 mA
 device — and 42 % on a 10 mA one.
 
 ▪ **Leakage sums arithmetically in the PE.** Twelve chargers each at a perfectly legal 4 mA present
@@ -148,11 +149,11 @@ Use the same body; swap the opening for:
 
 ---
 
-Your 30 mA RCD might be a 150 mA RCD.
+Your 30 mA RCD might be a 100 mA RCD.
 
 It still passes the test button. It still passes your RCD tester. Nothing looks wrong.
 
-The reason is 6 milliamps of smooth DC, and a magnetic core that is *too good* at its job.
+The reason is a few dozen milliamps of smooth DC, and a magnetic core that is *too good* at its job.
 
 Here's the physics — and why it matters on every EV charging installation being built right now.
 

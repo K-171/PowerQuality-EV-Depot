@@ -5,7 +5,7 @@ ENSAM Meknès · Electromechanical & Industrial Digitalization
 
 > **The failure mode in one sentence:** a Type A RCD subjected to more than a few milliamps of
 > *smooth* DC residual current does not fail loudly — it silently re-rates itself upward, so a
-> device stamped **30 mA** may only respond at several hundred milliamps, while continuing to pass
+> device stamped **30 mA** may need 50 mA, 100 mA or more to respond, while continuing to pass
 > its own test button and a standard AC insulation/RCD tester.
 
 ---
@@ -144,8 +144,9 @@ Take the ratio of the two fields. The geometry cancels **exactly**:
       H_AC,pk      √2 · I_Δn
 ```
 
-This is a genuinely useful result: **the severity of DC blinding does not depend on core size — only on
-the ratio of the DC leakage to the RCD's rated sensitivity.**
+This is a genuinely useful result: **the relative DC bias does not depend on core size — only on
+the ratio of the DC leakage to the RCD's rated sensitivity.** How much trip signal is lost at a given bias then
+depends on the core material and on the fault waveform; Step 5 computes it.
 
 | `I_DC` | vs 10 mA RCD | vs **30 mA RCD** | vs 100 mA RCD | vs 300 mA RCD |
 |---|---|---|---|---|
@@ -155,11 +156,11 @@ the ratio of the DC leakage to the RCD's rated sensitivity.**
 | 60 mA | 424 % | **141 %** | 42.4 % | 14.1 % |
 
 Read the last row: at **60 mA of smooth DC on a 30 mA RCD, the DC field exceeds the entire AC
-peak field.** The flux excursion never crosses zero — the core operates permanently in one quadrant.
+peak field.** The magnetising field never changes sign — the core is driven permanently from one side.
 
 **Note the counter-intuitive consequence of (4): the more sensitive the RCD, the more vulnerable it is.**
 A 10 mA RCD (used for medical locations, some socket circuits) is blinded by *one third* of the DC that
-would blind a 30 mA device. Fitting a more sensitive RCD to "be safer" around DC leakage makes things
+would give a 30 mA device the same relative bias. Fitting a more sensitive RCD to "be safer" around DC leakage makes things
 worse, not better.
 
 ### Step 3 — The permeability collapses long before bulk saturation
@@ -203,21 +204,66 @@ important:
 
 ### Step 4 — The observable consequence
 
-From (3), the trip signal is proportional to `µ_Δ`. So:
+From (3), the trip signal is proportional to `µ_Δ`. For a *fixed* fault current it falls with `µ_Δ(H_DC)`:
 
 ```
-                          1
-     I_trip,effective  ∝  ─────────                                         (5)
-                          µ_Δ(H_DC)
+     ΔB(I_DC)        µ_Δ(H_DC)
+     ─────────   =   ──────────          at constant fault current              (5)
+      ΔB(0)           µ_Δ(0)
 ```
 
-If the DC bias halves `µ_Δ`, the RCD needs *twice* the AC residual current to trip. If it cuts `µ_Δ`
-by a factor of five, a nameplate 30 mA device responds only at ≈ 150 mA.
+It is tempting to conclude `I_trip,effective ∝ 1/µ_Δ`. **That overestimates the threshold for an AC fault**,
+because `µ_Δ` is not constant: a larger AC fault swings the core back out of its biased region and recovers
+permeability. The threshold has to be solved on the actual hysteresis loop, which is done next.
+
+### Step 5 — Numerical check: hysteretic core model
+
+[`src/rcd_magnetics_simulation.py`](../src/rcd_magnetics_simulation.py) integrates a **Jiles-Atherton**
+hysteresis model on the toroid of §2 (`l_e = 62.83 mm`, `A_e = 37.5 mm²`). The nominal core has `B_s = 1.2 T`,
+`H_c = 0.47 A/m`, `B_r/B_s = 0.60` and `µ_i ≈ 106 000`. For each `I_DC` the script finds the steady-state minor
+loop, then solves for the fault current that restores the zero-bias flux swing of a 30 mA fault. A cycle's
+rectified volt-seconds are `2·N_s·A_e·ΔB_pp`, so the flux-swing and volt-second criteria are the same.
+
+![B(H) loops](../figures/fig5_rcd_bh_loops.png)
+
+| `I_DC` | AC fault: swing kept | AC fault: `I_trip,eff` | Pulsating DC fault: swing kept | Pulsating DC fault: `I_trip,eff` |
+|---:|---:|---:|---:|---:|
+| 0 mA | 100 % | 30.0 mA | 100 % | 30.0 mA |
+| **6 mA** | 96 % | **30.7 mA** (30.5–30.9) | 80 % | **37.4 mA** (35.5–39.7) |
+| 30 mA | 38 % | 41.6 mA (39–43) | 41 % | 71.9 mA (58–109) |
+| **48 mA** | 19 % | **52.6 mA** (49–54) | 28 % | **108.8 mA** (77–300) |
+| 60 mA | 14 % | 60.3 mA (56–62) | 22 % | 144.9 mA (91 to > 700) |
+
+*Thresholds in mA rms for a 30 mA RCD. The pulsating fault is half-wave rectified with the same polarity as
+`I_DC`. Ranges: spread over six other materials that meet the same loop criteria.*
+
+![Trip threshold](../figures/fig6_rcd_blinding_threshold.png)
+
+What the numbers say:
+
+- **At 6 mA the loss is modest**, and visible mainly on the pulsating fault: 20 % of the swing, against 4 % for
+  AC. That is consistent with 6 mA being a *qualification* limit, not the point where protection disappears.
+- **At 48 mA (twelve chargers at 4 mA) the AC swing has collapsed to 19 %.** Dividing by `µ_Δ` would predict
+  157 mA; the solved threshold is **53 mA**. That is already above the ≈ 40 mA start of zone AC-4 (IEC 60479-1,
+  curve c1) for exposures longer than about 3 s.
+- **The pulsating fault is the dangerous case.** A same-polarity unipolar fault cannot pull the core back, so
+  its threshold runs away: ≈ 110 mA at 48 mA of DC. For some admissible materials there is no trip at all below
+  700 mA once `I_DC` reaches 60 mA.
+- **Sensitivity.** For AC faults on the same core, more sensitive devices do blind earlier: a 50 % rise in
+  threshold takes 17 mA of DC at 10 mA, 36 mA at 30 mA, and more than 100 mA at 100 mA — the trend of
+  equation (4), but not strictly proportional. For **pulsating** faults the trend does not hold: the figures are
+  10, 12 and 5 mA, because a 100 mA unipolar fault already works close to the knee without any bias.
+
+**Limits of the model.** The Jiles-Atherton parameters are **representative** of a soft nanocrystalline toroid.
+They were chosen on loop shape only and are not a fit to a manufacturer's core. The model is rate-independent
+(no eddy currents) and ignores the relay mechanics and the secondary circuit. **Real, manufacturer-specific trip
+curves depend on the ribbon anneal and on the relay.** Use these results for trends and orders of magnitude,
+never as the trip current of a real device.
 
 **The safety consequence.** The 30 mA threshold is chosen with reference to the body-current/time zones
 of **IEC 60479-1**, to keep a shock event out of zone AC-4 (where ventricular fibrillation becomes
-probable) for realistic disconnection times. A device that has silently re-rated itself to the
-hundreds-of-milliamps range no longer provides *additional protection against direct contact* in any
+probable) for realistic disconnection times. A device that has silently re-rated itself to
+50–100 mA or more no longer provides *additional protection against direct contact* in any
 meaningful sense — while remaining fully compliant-looking on paper, in the consumer unit, with a green
 flag showing.
 
@@ -286,6 +332,24 @@ and must be specified with attention to their behaviour on loss of the auxiliary
 An **RDC-DD to IEC 62955** uses the same fluxgate principle, but as a dedicated, simplified, DC-only
 detector with a single fixed threshold of 6 mA, built into the EVSE.
 
+### 5.1 Numerical check: the second harmonic measures the DC
+
+The same script drives the core at `2 kHz`, `18 A/m` peak (about 38 × `H_c`) and applies `scipy.fft` to the sense
+voltage over an integer number of cycles, as in Part 1.
+
+![Fluxgate](../figures/fig7_typeb_fluxgate.png)
+
+| `I_DC` | −6 mA | 0 | 0.5 mA | 1 mA | 6 mA | 30 mA | 60 mA |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `e_2f` demodulated [mV rms, 20 turns] | −101.4 | 0 | 8.45 | 16.9 | 101.4 | 506.7 | 1012.3 |
+| `e_2f / e_1f` | −1.03 % | 0 | 0.086 % | 0.17 % | 1.03 % | 5.14 % | 10.26 % |
+
+- At `I_DC = 0` the even harmonics are at the numerical noise floor (below −300 dB): odd orders only.
+- The output is **signed** (180° phase reversal for −6 mA) and **linear**: 16.9 mV/mA, within 0.04 % up to ±30 mA
+  and 0.15 % at 60 mA. The same DC that costs channel 1 most of its signal is read directly by channel 2.
+- This is an ideal, noise-free channel. In a real device the resolution is set by electronics noise, core
+  asymmetry and temperature drift, and at 2 kHz eddy currents widen the loop.
+
 ---
 
 ## 6. Architecture comparison: Type A + RDC-DD vs Type B
@@ -318,7 +382,8 @@ An RDC-DD guarantees that **one charger** contributes less than 6 mA of smooth D
 about **twelve Mode 3 chargers on one busbar**. Leakage currents in the PE conductor sum arithmetically. Twelve
 compliant chargers each sitting at a perfectly legal 4 mA present **48 mA of smooth DC** to any shared
 upstream 30 mA Type A RCD — eight times its 6 mA qualification limit, and **113 % of the peak AC field** it is
-supposed to be sensing: by equation (4), `48 / (√2 × 30) = 113.1 %`. The flux excursion no longer crosses zero.
+supposed to be sensing: by equation (4), `48 / (√2 × 30) = 113.1 %`. In the model of §3 Step 5 the effective trip
+current becomes ≈ 53 mA for an AC fault and ≈ 110 mA for a pulsating one.
 
 ```
     ┌──────────────────────────────────────────────────────────────┐
@@ -378,8 +443,8 @@ The two halves of this study are not independent, and the connection is the part
 
 ## 8. Summary — the five things to remember
 
-1. Blinding severity depends only on **`I_DC / (√2·I_Δn)`** — geometry-independent, and *worse* for more
-   sensitive RCDs.
+1. The relative bias is **`I_DC / (√2·I_Δn)`** — geometry-independent, and *worse* for more sensitive RCDs.
+   In the core model, 48 mA of DC moves a 30 mA device to ≈ 53 mA (AC fault) or ≈ 110 mA (pulsating DC fault).
 2. At 6 mA the mechanism is **incremental permeability collapse and flux asymmetry**, not bulk
    saturation to `B_s` (which needs several hundred mA). The 6 mA figure comes from the **qualification
    margin** of IEC 61008-1 cl. 9.9.3, where a Type A must still trip with 6 mA of smooth DC superimposed.

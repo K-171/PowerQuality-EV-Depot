@@ -28,7 +28,8 @@ Common Coupling to **2.68 % THD_V** and full compliance, and a rigorous treatmen
 safety failure mode that travels with the same converters: **magnetic
 desensitisation ("blinding") of Type A residual current devices under smooth DC earth leakage.**
 
-Every electrical result is reproducible from `src/ahf_thd_simulation.py`. At each run the script verifies
+The harmonic results are reproducible from `src/ahf_thd_simulation.py` and the RCD magnetics results from
+`src/rcd_magnetics_simulation.py`. At each run the first script verifies
 its own numerical / FFT pipeline by comparing the analytic phasor-domain THD with a `scipy.fft` computation
 on the synthesized waveform (agreement to **machine precision, Δ ≈ 1e-15**). That check proves the
 arithmetic, not the physics; circuit-level validation is the purpose of the Simulink and LTspice builds.
@@ -91,14 +92,20 @@ PowerQuality-EV-Depot-Q1/
 │   ├── 02_rcd_blinding_explainer.md              Magnetics of Type A blinding + Type A/B comparison
 │   └── 03_linkedin_post.md                       Portfolio / outreach asset
 ├── src/
-│   ├── ahf_thd_simulation.py                  Main model (numpy + scipy.fft)
+│   ├── ahf_thd_simulation.py                  Harmonics + AHF model (numpy + scipy.fft)
+│   ├── rcd_magnetics_simulation.py            Type A blinding + Type B fluxgate (Jiles-Atherton)
 │   └── requirements.txt
 ├── figures/
 │   ├── fig1_waveform_correction.png
 │   ├── fig2_fft_spectrum.png
 │   ├── fig3_pcc_voltage.png
 │   ├── fig4_ahf_attenuation.png
-│   └── harmonic_spectrum.csv
+│   ├── fig5_rcd_bh_loops.png
+│   ├── fig6_rcd_blinding_threshold.png
+│   ├── fig7_typeb_fluxgate.png
+│   ├── harmonic_spectrum.csv
+│   ├── rcd_blinding_curve.csv
+│   └── fluxgate_response.csv
 └── report/
     ├── PowerQuality_EV_Depot_Q1.tex           LaTeX source
     └── PowerQuality_EV_Depot_Q1.pdf           Technical report
@@ -115,7 +122,8 @@ cd PowerQuality-EV-Depot-Q1
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r src/requirements.txt
 
-python src/ahf_thd_simulation.py --plots --csv
+python src/ahf_thd_simulation.py --plots --csv        # Part 1: harmonics, fig1-fig4
+python src/rcd_magnetics_simulation.py --plots --csv  # Part 2: RCD magnetics, fig5-fig7 (~20 s)
 ```
 
 (`<your-handle>` is a placeholder: no GitHub remote is configured yet. Replace it once the repository is published.)
@@ -180,7 +188,7 @@ the 25th; doubling the bandwidth buys almost nothing. This holds for a **selecti
 controller**, whose poles remove the loop phase lag at each order. A plain broadband first-order loop would
 add ~80 µs of its own. **"98 % cancellation" is meaningless without the order.**
 
-**3 — RCD blinding severity is geometry-independent.**
+**3 — The DC bias that blinds an RCD is geometry-independent.**
 
 ```
  H_dc        I_dc
@@ -188,8 +196,22 @@ add ~80 µs of its own. **"98 % cancellation" is meaningless without the order.*
 H_ac,pk    √2 · I_Δn
 ```
 
-60 mA of smooth DC on a 30 mA RCD → 141 %: the flux excursion never crosses zero. And the ratio
-inverts the intuition — **a 10 mA RCD is blinded by one third of the DC that blinds a 30 mA one.**
+60 mA of smooth DC on a 30 mA RCD → 141 %: the magnetising field never changes sign. And the ratio
+inverts the intuition — **a 10 mA RCD reaches the same relative bias with one third of the DC.**
+
+A hysteretic Jiles-Atherton core model turns this ratio into trip currents (30 mA RCD, mA rms; range over
+admissible materials):
+
+| Smooth DC | Sinusoidal fault | Pulsating DC fault, same polarity |
+|---:|---:|---:|
+| 6 mA | 30.7 (30.5–30.9) | 37.4 (35.5–39.7) |
+| 48 mA | **52.6** (49–54) | **108.8** (77–300) |
+
+![blinding](figures/fig6_rcd_blinding_threshold.png)
+
+The modelled Type B fluxgate reads the same DC linearly and with its sign: 16.9 mV/mA, within 0.04 % up to
+±30 mA. The core parameters are representative, not a manufacturer's fit: read trends, not trip currents.
+
 On a multi-post depot, leakage sums arithmetically in the PE: twelve chargers each at a legal 4 mA present
 48 mA to a shared upstream 30 mA Type A — 113 % of its peak AC field. Per-charger RDC-DDs do not fix this.
 
@@ -282,6 +304,8 @@ This is a **steady-state, single-phase-equivalent, frequency-domain** study. It 
 - **Harmonic resonance with power-factor-correction capacitors.** If PFC capacitors are present, the
   parallel resonance `h_res ≈ √(S_sc/Q_c)` can amplify a nearby order by an order of magnitude. Adding
   a capacitor bank to this model without checking `h_res` would be a serious error.
+- **Real RCD trip curves.** The core model is rate-independent and leaves out the relay mechanics, the secondary
+  circuit and the ribbon anneal of a given product. It has not been compared with measurements.
 - **AHF closed-loop dynamics and stability.** The model assumes a selective multi-resonant controller; `g_h` and `θ_h` are prescribed, not derived from a
   controller design. Use the Simulink model for stability work.
 - **Charger current as a function of state of charge.** Harmonic content rises as chargers taper at
