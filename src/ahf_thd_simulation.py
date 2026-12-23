@@ -1,0 +1,607 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+================================================================================
+ AHF / THD SIMULATION -- 3-PHASE EV FAST-CHARGING DEPOT
+================================================================================
+ Portfolio Q1 -- Power Quality & Harmonics in High-Power Non-Linear Loads
+ Author : <your name> -- ENSAM Meknes, Electromechanical & Industrial Digitalization
+ Licence: MIT
+
+ WHAT THIS SCRIPT DOES
+ ---------------------
+ 1. Builds the harmonic current spectrum of a 6-pulse-front-end EV depot
+    (characteristic orders h = 6k +/- 1 : 5, 7, 11, 13, 17, 19, 23, 25).
+ 2. Computes THD_I analytically (phasor domain) AND numerically (scipy.fft on a
+    synthesized time-domain waveform). The two MUST agree -- this is the built-in
+    self-check of the model.
+ 3. Propagates the harmonic currents through the source impedance
+    Z_s(h) = R_s + j*h*w1*L_s to obtain the PCC voltage distortion THD_V,
+    superimposed on a pre-existing utility background distortion.
+ 4. Applies a PHYSICALLY MOTIVATED Active Harmonic Filter model:
+    the injected current is NOT a perfect mirror image. It is degraded by
+      - a finite closed-loop current-control bandwidth  -> magnitude error g_h
+      - a residual computation/PWM transport delay      -> phase error theta_h
+    Residual harmonic h therefore scales as |1 - g_h * exp(j*theta_h)|,
+    which correctly reproduces the observed roll-off of AHF performance with
+    harmonic order (5th cancelled well, 13th and above much less so).
+ 5. Reports mitigated THD_I / THD_V against the project targets and the
+    IEEE 519-2022 / EN 50160 / IEC 61000-2-4 compatibility levels.
+
+ MEASUREMENT WINDOW
+ ------------------
+ Sampling follows IEC 61000-4-7: a 10-cycle (200 ms) rectangular window at 50 Hz,
+ giving exactly 5 Hz frequency bins and ZERO spectral leakage for the harmonics
+ of interest. No windowing function is required or desirable here.
+
+ USAGE
+ -----
+    python ahf_thd_simulation.py                # console report only
+    python ahf_thd_simulation.py --plots        # + PNG figures into ../figures
+    python ahf_thd_simulation.py --csv          # + spectrum export to CSV
+================================================================================
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy.fft import rfft, rfftfreq
+
+# ==============================================================================
+# 1. SYSTEM DEFINITION
+# ==============================================================================
+
+
+@dataclass
+class SystemConfig:
+    """Single-line-equivalent (one phase) model of the depot LV busbar."""
+
+    # ---- Fundamental -----------------------------------------------------
+    f1: float = 50.0                 # Hz   -- fundamental frequency
+    u_ll: float = 400.0              # V    -- nominal line-to-line voltage
+    i1_rms: float = 850.0            # A    -- fundamental phase current (approx. 590 kW)
+
+    # ---- Source impedance seen from the PCC (transformer + LV feeder) -----
+    # 1000 kVA, 20 kV/400 V, uk = 6 %, X/R ~ 7, plus ~30 m of LV busway.
+    r_s: float = 2.0e-3              # ohm  -- equivalent series resistance
+    l_s: float = 45.0e-6             # H    -- equivalent series inductance
+
+    # ---- Acquisition (IEC 61000-4-7) -------------------------------------
+    n_cycles: int = 10               # 200 ms window at 50 Hz -> 5 Hz bins
+    samples_per_cycle: int = 512     # fs = 25.6 kHz
+
+    # ---- AHF non-idealities ----------------------------------------------
+    f_bw: float = 2000.0             # Hz   -- closed-loop current-control bandwidth
+    t_delay: float = 60.0e-6         # s    -- residual uncompensated transport delay
+    ahf_i_rating: float = 200.0      # A    -- AHF rms current rating (sizing check)
+
+    # ---- Compliance targets ----------------------------------------------
+    target_thdv: float = 3.0         # %    -- project target at the PCC
+    limit_thdv_ieee: float = 5.0     # %    -- IEEE 519-2022, V < 1 kV
+    limit_thdv_en50160: float = 8.0  # %    -- EN 50160, LV, 95 % of 10-min values
+
+    @property
+    def w1(self) -> float:
+        return 2.0 * np.pi * self.f1
+
+    @property
+    def v1_phase(self) -> float:
+        """Nominal phase-to-neutral rms voltage."""
+        return self.u_ll / np.sqrt(3.0)
+
+    @property
+    def fs(self) -> float:
+        return self.f1 * self.samples_per_cycle
+
+    @property
+    def n_samples(self) -> int:
+        return self.n_cycles * self.samples_per_cycle
+
+
+# ------------------------------------------------------------------------------
+# Load harmonic signature.
+#   Magnitudes are expressed as a fraction of the fundamental and are
+#   representative of a 3-phase AC/DC fast charger fitted with a 3 % line
+#   reactor (i.e. NOT an ideal 1/h square wave -- the DC link and the reactor
+#   attenuate the high orders).
+#   Phases follow the classic 120 deg-conduction expansion
+#       i(t) ~ cos(wt) - (1/5)cos(5wt) + (1/7)cos(7wt) - (1/11)cos(11wt) + ...
+#   i.e. orders 6k-1 enter with 180 deg, orders 6k+1 with 0 deg, plus a small
+#   commutation lag that grows with h.
+# ------------------------------------------------------------------------------
+COMMUTATION_LAG_DEG_PER_ORDER = 1.8   # deg per harmonic order
+
+
+@dataclass
+class LoadSpectrum:
+    """Harmonic signature of the aggregated non-linear load."""
+
+    orders: np.ndarray = field(
+        default_factory=lambda: np.array([1, 5, 7, 11, 13, 17, 19, 23, 25])
+    )
+    ratios: np.ndarray = field(  # |I_h| / |I_1|
+        default_factory=lambda: np.array(
+            [1.000, 0.1550, 0.0890, 0.0450, 0.0320, 0.0190, 0.0140, 0.0090, 0.0070]
+        )
+    )
+
+    def phases_rad(self) -> np.ndarray:
+        """Physically-consistent phase angles of the current harmonics."""
+        base = np.where(self.orders % 6 == 5, np.pi, 0.0)        # 6k-1 -> 180 deg
+        base = np.where(self.orders % 6 == 1, 0.0, base)         # 6k+1 ->   0 deg
+        base[self.orders == 1] = 0.0                             # reference
+        lag = np.deg2rad(COMMUTATION_LAG_DEG_PER_ORDER) * self.orders
+        return base - lag
+
+    def phasors(self, i1_rms: float) -> np.ndarray:
+        """Complex rms phasors of the load current, indexed like `orders`."""
+        return i1_rms * self.ratios * np.exp(1j * self.phases_rad())
+
+
+# ------------------------------------------------------------------------------
+# Pre-existing (background) voltage distortion imported from the utility MV grid.
+# Ignoring it flatters the result: a real AHF cannot cancel what it does not
+# cause. Values below are typical of a semi-urban MV feeder.
+# ------------------------------------------------------------------------------
+BACKGROUND_V_RATIOS = {5: 0.0150, 7: 0.0100, 11: 0.0050, 13: 0.0040, 17: 0.0020, 19: 0.0015}
+BACKGROUND_V_PHASES_DEG = {5: 35.0, 7: -120.0, 11: 80.0, 13: -60.0, 17: 10.0, 19: 150.0}
+
+
+# ==============================================================================
+# 2. CORE ELECTRICAL FUNCTIONS
+# ==============================================================================
+
+
+def source_impedance(orders: np.ndarray, cfg: SystemConfig) -> np.ndarray:
+    """Z_s(h) = R_s + j*h*w1*L_s  [ohm]."""
+    return cfg.r_s + 1j * orders * cfg.w1 * cfg.l_s
+
+
+def thd_fundamental(phasors: np.ndarray, orders: np.ndarray) -> float:
+    """
+    THD referred to the FUNDAMENTAL (IEEE 519 / most instruments), in %:
+
+        THD_F = sqrt( sum_{h>=2} X_h^2 ) / X_1 * 100
+    """
+    h1 = np.abs(phasors[orders == 1][0])
+    harm = np.abs(phasors[orders != 1])
+    return 100.0 * np.sqrt(np.sum(harm ** 2)) / h1
+
+
+def thd_rms(phasors: np.ndarray, orders: np.ndarray) -> float:
+    """
+    THD referred to the TOTAL RMS (IEC 'distortion factor'), in %:
+
+        THD_R = sqrt( sum_{h>=2} X_h^2 ) / X_rms * 100
+              = THD_F / sqrt(1 + THD_F^2)
+
+    Always smaller than THD_F; asymptotically equal for low distortion.
+    """
+    thd_f = thd_fundamental(phasors, orders) / 100.0
+    return 100.0 * thd_f / np.sqrt(1.0 + thd_f ** 2)
+
+
+def total_rms(phasors: np.ndarray) -> float:
+    """Parseval: X_rms = sqrt( sum_h X_h^2 )."""
+    return float(np.sqrt(np.sum(np.abs(phasors) ** 2)))
+
+
+def crest_factor(waveform: np.ndarray) -> float:
+    return float(np.max(np.abs(waveform)) / np.sqrt(np.mean(waveform ** 2)))
+
+
+def synthesize(phasors: np.ndarray, orders: np.ndarray, t: np.ndarray) -> np.ndarray:
+    """
+    Reconstruct the instantaneous waveform from rms phasors.
+
+        x(t) = sum_h sqrt(2) * |X_h| * cos(h*w1*t + arg(X_h))
+
+    The sqrt(2) converts rms magnitudes to peak amplitudes.
+    """
+    w1 = 2.0 * np.pi * 50.0
+    out = np.zeros_like(t)
+    for h, ph in zip(orders, phasors):
+        out += np.sqrt(2.0) * np.abs(ph) * np.cos(h * w1 * t + np.angle(ph))
+    return out
+
+
+# ==============================================================================
+# 3. SPECTRAL ANALYSIS (scipy.fft)
+# ==============================================================================
+
+
+def fft_spectrum(x: np.ndarray, cfg: SystemConfig):
+    """
+    Single-sided rms amplitude spectrum of `x`.
+
+    With an integer number of fundamental cycles in the window the harmonics
+    fall exactly on FFT bins, so a rectangular window is exact and no
+    coherent-gain correction beyond the 2/N scaling is needed.
+
+        X_rms(k) = |FFT(k)| * 2 / N / sqrt(2)      for 0 < k < N/2
+    """
+    n = len(x)
+    spec = rfft(x)
+    freqs = rfftfreq(n, d=1.0 / cfg.fs)
+    mag_rms = np.abs(spec) * 2.0 / n / np.sqrt(2.0)
+    mag_rms[0] = np.abs(spec[0]) / n            # DC bin: no factor 2, no sqrt(2)
+    if n % 2 == 0:
+        mag_rms[-1] = np.abs(spec[-1]) / n / np.sqrt(2.0)
+    return freqs, mag_rms
+
+
+def thd_from_fft(x: np.ndarray, cfg: SystemConfig, h_max: int = 50) -> tuple[float, float]:
+    """THD_F [%] and fundamental rms [A or V] measured directly from the FFT."""
+    freqs, mag = fft_spectrum(x, cfg)
+    df = freqs[1] - freqs[0]
+    def bin_of(h: int) -> int:
+        return int(round(h * cfg.f1 / df))
+    fund = mag[bin_of(1)]
+    harm_sq = sum(mag[bin_of(h)] ** 2 for h in range(2, h_max + 1) if bin_of(h) < len(mag))
+    return 100.0 * np.sqrt(harm_sq) / fund, float(fund)
+
+
+# ==============================================================================
+# 4. ACTIVE HARMONIC FILTER MODEL
+# ==============================================================================
+
+
+def ahf_response(orders: np.ndarray, cfg: SystemConfig):
+    """
+    Per-harmonic complex cancellation coefficient of the AHF.
+
+        g_h     = 1 / sqrt(1 + (h*f1 / f_bw)^2)     first-order closed loop
+        theta_h = h * w1 * t_delay                  residual transport delay
+
+    The AHF injects  I_inj,h = -g_h * exp(j*theta_h) * I_load,h,
+    so the residual current left flowing to the grid is
+
+        I_grid,h = I_load,h * (1 - g_h * exp(j*theta_h))
+
+    and the attenuation actually achieved is |1 - g_h * exp(j*theta_h)|.
+    Note this quantity DEGRADES with h even for g_h = 1, purely because of the
+    delay -- which is exactly what is observed on site.
+    """
+    g = 1.0 / np.sqrt(1.0 + (orders * cfg.f1 / cfg.f_bw) ** 2)
+    theta = orders * cfg.w1 * cfg.t_delay
+    k = g * np.exp(1j * theta)
+    k[orders == 1] = 0.0          # an AHF must NOT touch the fundamental
+    return k
+
+
+def apply_ahf(i_load: np.ndarray, orders: np.ndarray, cfg: SystemConfig):
+    """Return (i_injected, i_grid) phasors."""
+    k = ahf_response(orders, cfg)
+    i_inj = -k * i_load
+    i_grid = i_load + i_inj
+    return i_inj, i_grid
+
+
+# ==============================================================================
+# 5. PCC VOLTAGE
+# ==============================================================================
+
+
+def background_emf(orders: np.ndarray, cfg: SystemConfig) -> np.ndarray:
+    """Utility-side EMF phasors, including pre-existing background distortion."""
+    e = np.zeros(len(orders), dtype=complex)
+    for i, h in enumerate(orders):
+        if h == 1:
+            e[i] = cfg.v1_phase
+        elif h in BACKGROUND_V_RATIOS:
+            e[i] = (
+                cfg.v1_phase
+                * BACKGROUND_V_RATIOS[h]
+                * np.exp(1j * np.deg2rad(BACKGROUND_V_PHASES_DEG[h]))
+            )
+    return e
+
+
+def pcc_voltage(i_grid: np.ndarray, orders: np.ndarray, cfg: SystemConfig) -> np.ndarray:
+    """
+    V_pcc,h = E_h - Z_s(h) * I_grid,h
+
+    This is the whole point of harmonic mitigation: the CURRENT is the symptom,
+    the VOLTAGE at the PCC is what actually damages the other users on the bus.
+    """
+    return background_emf(orders, cfg) - source_impedance(orders, cfg) * i_grid
+
+
+# ==============================================================================
+# 6. REPORTING
+# ==============================================================================
+
+
+def _rule(char: str = "-", n: int = 78) -> str:
+    return char * n
+
+
+def spectrum_table(orders, i_load, i_grid, v_unmit, v_mit, cfg) -> str:
+    lines = [
+        _rule("="),
+        " HARMONIC SPECTRUM AT THE PCC",
+        _rule("="),
+        f"{'h':>3} {'f [Hz]':>7} {'I_load [A]':>11} {'%I1':>7} "
+        f"{'I_grid [A]':>11} {'%I1':>7} {'Atten.':>8} {'V_unmit %':>10} {'V_mit %':>9}",
+        _rule(),
+    ]
+    v1 = np.abs(v_unmit[orders == 1][0])
+    i1 = np.abs(i_load[orders == 1][0])
+    for i, h in enumerate(orders):
+        if h == 1:
+            continue
+        att = np.abs(i_grid[i]) / np.abs(i_load[i]) if np.abs(i_load[i]) > 0 else 1.0
+        lines.append(
+            f"{h:>3} {h * cfg.f1:>7.0f} {np.abs(i_load[i]):>11.2f} "
+            f"{100 * np.abs(i_load[i]) / i1:>7.2f} {np.abs(i_grid[i]):>11.2f} "
+            f"{100 * np.abs(i_grid[i]) / i1:>7.2f} {20 * np.log10(att):>7.1f}dB "
+            f"{100 * np.abs(v_unmit[i]) / v1:>10.2f} {100 * np.abs(v_mit[i]) / v1:>9.2f}"
+        )
+    return "\n".join(lines)
+
+
+def verdict(value: float, limit: float) -> str:
+    return "PASS" if value <= limit else "FAIL"
+
+
+# ==============================================================================
+# 7. MAIN
+# ==============================================================================
+
+
+def run(cfg: SystemConfig, load: LoadSpectrum, make_plots=False, make_csv=False):
+    orders = load.orders
+
+    # -- 7.1 Unmitigated ----------------------------------------------------
+    i_load = load.phasors(cfg.i1_rms)
+    v_unmit = pcc_voltage(i_load, orders, cfg)
+
+    thdi_unmit = thd_fundamental(i_load, orders)
+    thdv_unmit = thd_fundamental(v_unmit, orders)
+
+    # -- 7.2 Mitigated ------------------------------------------------------
+    i_inj, i_grid = apply_ahf(i_load, orders, cfg)
+    v_mit = pcc_voltage(i_grid, orders, cfg)
+
+    thdi_mit = thd_fundamental(i_grid, orders)
+    thdv_mit = thd_fundamental(v_mit, orders)
+
+    # -- 7.3 Time domain + FFT cross-check ---------------------------------
+    t = np.arange(cfg.n_samples) / cfg.fs
+    wf = {
+        "i_load": synthesize(i_load, orders, t),
+        "i_grid": synthesize(i_grid, orders, t),
+        "i_ahf": synthesize(i_inj, orders, t),
+        "v_unmit": synthesize(v_unmit, orders, t),
+        "v_mit": synthesize(v_mit, orders, t),
+    }
+    fft_thdi_unmit, fft_i1 = thd_from_fft(wf["i_load"], cfg)
+    fft_thdi_mit, _ = thd_from_fft(wf["i_grid"], cfg)
+    fft_thdv_unmit, fft_v1 = thd_from_fft(wf["v_unmit"], cfg)
+    fft_thdv_mit, _ = thd_from_fft(wf["v_mit"], cfg)
+
+    # -- 7.4 Console report -------------------------------------------------
+    out = []
+    A = out.append
+    A(_rule("="))
+    A(" 3-PHASE EV FAST-CHARGING DEPOT -- HARMONIC STUDY")
+    A(_rule("="))
+    A(f" Nominal voltage        : {cfg.u_ll:.0f} V L-L  ({cfg.v1_phase:.1f} V L-N)")
+    A(f" Fundamental current    : {cfg.i1_rms:.0f} A  (~{np.sqrt(3)*cfg.u_ll*cfg.i1_rms/1e3:.0f} kVA)")
+    A(f" Source impedance       : R = {cfg.r_s*1e3:.2f} mOhm, L = {cfg.l_s*1e6:.1f} uH "
+      f"(|Z1| = {np.abs(cfg.r_s + 1j*cfg.w1*cfg.l_s)*1e3:.2f} mOhm)")
+    A(f" Short-circuit power    : {3*cfg.v1_phase**2/np.abs(cfg.r_s + 1j*cfg.w1*cfg.l_s)/1e6:.2f} MVA "
+      f"(Rsce = {3*cfg.v1_phase**2/np.abs(cfg.r_s+1j*cfg.w1*cfg.l_s)/(np.sqrt(3)*cfg.u_ll*cfg.i1_rms):.0f})")
+    A(f" Acquisition window     : {cfg.n_cycles} cycles / {1000*cfg.n_cycles/cfg.f1:.0f} ms, "
+      f"fs = {cfg.fs/1000:.1f} kHz, df = {cfg.f1/cfg.n_cycles:.1f} Hz  [IEC 61000-4-7]")
+    A(f" AHF                    : bandwidth {cfg.f_bw/1000:.1f} kHz, "
+      f"residual delay {cfg.t_delay*1e6:.0f} us")
+    A("")
+    A(spectrum_table(orders, i_load, i_grid, v_unmit, v_mit, cfg))
+    A("")
+    A(_rule("="))
+    A(" DISTORTION METRICS")
+    A(_rule("="))
+    A(f"{'Quantity':<34}{'Unmitigated':>14}{'Mitigated':>13}{'Reduction':>12}")
+    A(_rule())
+    A(f"{'THD_I  (ref. fundamental)  [%]':<34}{thdi_unmit:>14.2f}{thdi_mit:>13.2f}"
+      f"{100*(1-thdi_mit/thdi_unmit):>11.1f}%")
+    A(f"{'THD_I  (ref. total rms)    [%]':<34}"
+      f"{thd_rms(i_load, orders):>14.2f}{thd_rms(i_grid, orders):>13.2f}"
+      f"{100*(1-thd_rms(i_grid,orders)/thd_rms(i_load,orders)):>11.1f}%")
+    A(f"{'THD_V @ PCC (ref. fund.)   [%]':<34}{thdv_unmit:>14.2f}{thdv_mit:>13.2f}"
+      f"{100*(1-thdv_mit/thdv_unmit):>11.1f}%")
+    A(f"{'RMS current                [A]':<34}"
+      f"{total_rms(i_load):>14.2f}{total_rms(i_grid):>13.2f}"
+      f"{100*(1-total_rms(i_grid)/total_rms(i_load)):>11.1f}%")
+    A(f"{'Crest factor               [-]':<34}"
+      f"{crest_factor(wf['i_load']):>14.3f}{crest_factor(wf['i_grid']):>13.3f}{'':>12}")
+    A("")
+    A(_rule("="))
+    A(" FFT CROSS-CHECK  (analytic phasor  vs  scipy.fft on the waveform)")
+    A(_rule("="))
+    for name, ana, num in [
+        ("THD_I unmitigated [%]", thdi_unmit, fft_thdi_unmit),
+        ("THD_I mitigated   [%]", thdi_mit, fft_thdi_mit),
+        ("THD_V unmitigated [%]", thdv_unmit, fft_thdv_unmit),
+        ("THD_V mitigated   [%]", thdv_mit, fft_thdv_mit),
+    ]:
+        A(f"  {name:<24} analytic = {ana:8.4f}   FFT = {num:8.4f}   "
+          f"delta = {abs(ana-num):.2e}   {'OK' if abs(ana-num) < 1e-6 else 'MISMATCH'}")
+    A(f"  {'Fundamental I1 [A]':<24} analytic = {cfg.i1_rms:8.4f}   FFT = {fft_i1:8.4f}")
+    A(f"  {'Fundamental V1 [V]':<24} analytic = {np.abs(v_unmit[0]):8.4f}   FFT = {fft_v1:8.4f}")
+    A("")
+    A(_rule("="))
+    A(" COMPLIANCE")
+    A(_rule("="))
+    i_ahf_rms = total_rms(i_inj)
+    A(f"  Project target THD_V < {cfg.target_thdv:.1f} %          "
+      f"-> {thdv_mit:.2f} %   [{verdict(thdv_mit, cfg.target_thdv)}]")
+    A(f"  IEEE 519-2022  THD_V < {cfg.limit_thdv_ieee:.1f} % (<1 kV)  "
+      f"-> {thdv_mit:.2f} %   [{verdict(thdv_mit, cfg.limit_thdv_ieee)}]  "
+      f"(before AHF: {thdv_unmit:.2f} % [{verdict(thdv_unmit, cfg.limit_thdv_ieee)}])")
+    A(f"  EN 50160       THD_V < {cfg.limit_thdv_en50160:.1f} %         "
+      f"-> {thdv_mit:.2f} %   [{verdict(thdv_mit, cfg.limit_thdv_en50160)}]  "
+      f"(before AHF: {thdv_unmit:.2f} % [{verdict(thdv_unmit, cfg.limit_thdv_en50160)}])")
+    e_bg = background_emf(orders, cfg)
+    thdv_floor = thd_fundamental(e_bg, orders)
+    A("")
+    A(f"  Utility background distortion floor : {thdv_floor:.2f} %")
+    A(f"    -> the AHF cancels the depot's OWN emission; it cannot remove")
+    A(f"       distortion already present in the incoming MV supply. Of the")
+    A(f"       {thdv_mit:.2f} % residual, {thdv_floor:.2f} % is imported, "
+      f"{np.sqrt(max(thdv_mit**2 - thdv_floor**2, 0)):.2f} % is self-generated.")
+    A("")
+    A(f"  AHF injected current   : {i_ahf_rms:.1f} A rms  "
+      f"(peak {np.max(np.abs(wf['i_ahf'])):.1f} A)")
+    A(f"  AHF unit rating        : {cfg.ahf_i_rating:.0f} A rms  "
+      f"-> loading {100*i_ahf_rms/cfg.ahf_i_rating:.1f} %   "
+      f"[{'OK' if i_ahf_rms <= cfg.ahf_i_rating else 'UNDERSIZED'}]")
+    A(_rule("="))
+    report = "\n".join(out)
+    print(report)
+
+    results = dict(
+        orders=orders, i_load=i_load, i_inj=i_inj, i_grid=i_grid,
+        v_unmit=v_unmit, v_mit=v_mit, t=t, wf=wf, report=report,
+        thdi_unmit=thdi_unmit, thdi_mit=thdi_mit,
+        thdv_unmit=thdv_unmit, thdv_mit=thdv_mit,
+    )
+
+    if make_csv:
+        export_csv(results, cfg)
+    if make_plots:
+        make_figures(results, cfg)
+    return results
+
+
+def export_csv(res, cfg, path=None):
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = path or os.path.join(here, "..", "figures", "harmonic_spectrum.csv")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    i1 = np.abs(res["i_load"][0]); v1 = np.abs(res["v_unmit"][0])
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["order", "f_Hz", "I_load_A", "I_load_pct", "I_grid_A",
+                    "I_grid_pct", "V_unmit_pct", "V_mit_pct"])
+        for i, h in enumerate(res["orders"]):
+            w.writerow([h, h * cfg.f1,
+                        f"{np.abs(res['i_load'][i]):.4f}",
+                        f"{100*np.abs(res['i_load'][i])/i1:.4f}",
+                        f"{np.abs(res['i_grid'][i]):.4f}",
+                        f"{100*np.abs(res['i_grid'][i])/i1:.4f}",
+                        f"{100*np.abs(res['v_unmit'][i])/v1:.4f}",
+                        f"{100*np.abs(res['v_mit'][i])/v1:.4f}"])
+    print(f"\n[csv]  spectrum written to {os.path.normpath(path)}")
+
+
+def make_figures(res, cfg, outdir=None):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    outdir = outdir or os.path.join(here, "..", "figures")
+    os.makedirs(outdir, exist_ok=True)
+
+    t, wf, orders = res["t"], res["wf"], res["orders"]
+    ms = t * 1000.0
+    two = ms <= 40.0        # show two fundamental cycles
+
+    # --- Fig 1: waveform correction --------------------------------------
+    fig, ax = plt.subplots(3, 1, figsize=(10, 8.5), sharex=True)
+    ax[0].plot(ms[two], wf["i_load"][two], lw=1.8, color="#c0392b")
+    ax[0].set_ylabel("i_load [A]")
+    ax[0].set_title(f"Non-linear load current  --  THD_I = {res['thdi_unmit']:.2f} %")
+    ax[1].plot(ms[two], wf["i_ahf"][two], lw=1.8, color="#2980b9")
+    ax[1].set_ylabel("i_AHF [A]")
+    ax[1].set_title("AHF injected current (phase-opposed harmonic image)")
+    ax[2].plot(ms[two], wf["i_grid"][two], lw=1.8, color="#27ae60")
+    ax[2].set_ylabel("i_grid [A]")
+    ax[2].set_xlabel("time [ms]")
+    ax[2].set_title(f"Resulting grid current  --  THD_I = {res['thdi_mit']:.2f} %")
+    for a in ax:
+        a.grid(alpha=0.3); a.axhline(0, color="k", lw=0.6)
+    fig.suptitle("Active Harmonic Filter -- time-domain cancellation", fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(os.path.join(outdir, "fig1_waveform_correction.png"), dpi=160)
+    plt.close(fig)
+
+    # --- Fig 2: FFT spectra ----------------------------------------------
+    f_a, m_a = fft_spectrum(wf["i_load"], cfg)
+    f_b, m_b = fft_spectrum(wf["i_grid"], cfg)
+    sel = f_a <= 1400
+    i1 = cfg.i1_rms
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.plot(f_a[sel], 100 * m_a[sel] / i1, lw=1.4, color="#c0392b", label=f"load (THD_I = {res['thdi_unmit']:.2f} %)")
+    ax.plot(f_b[sel], 100 * m_b[sel] / i1, lw=1.4, color="#27ae60", label=f"grid, AHF on (THD_I = {res['thdi_mit']:.2f} %)")
+    ax.set_yscale("log"); ax.set_ylim(1e-3, 200)
+    ax.set_xlabel("frequency [Hz]"); ax.set_ylabel("current, % of I1  (log)")
+    ax.set_title("Current harmonic spectrum (scipy.fft, 10-cycle rectangular window)")
+    for h in [5, 7, 11, 13]:
+        ax.axvline(h * cfg.f1, color="grey", ls=":", lw=0.8)
+        ax.text(h * cfg.f1, 130, f"h{h}", ha="center", fontsize=8, color="grey")
+    ax.grid(alpha=0.3, which="both"); ax.legend()
+    fig.tight_layout()
+    fig.savefig(os.path.join(outdir, "fig2_fft_spectrum.png"), dpi=160)
+    plt.close(fig)
+
+    # --- Fig 3: PCC voltage ----------------------------------------------
+    fig, ax = plt.subplots(figsize=(10, 4.6))
+    ax.plot(ms[two], wf["v_unmit"][two], lw=1.8, color="#c0392b",
+            label=f"AHF off -- THD_V = {res['thdv_unmit']:.2f} %")
+    ax.plot(ms[two], wf["v_mit"][two], lw=1.8, color="#27ae60",
+            label=f"AHF on  -- THD_V = {res['thdv_mit']:.2f} %")
+    ax.set_xlabel("time [ms]"); ax.set_ylabel("v_PCC [V]")
+    ax.set_title("Phase-to-neutral voltage at the Point of Common Coupling")
+    ax.grid(alpha=0.3); ax.axhline(0, color="k", lw=0.6); ax.legend(loc="upper right")
+    fig.tight_layout()
+    fig.savefig(os.path.join(outdir, "fig3_pcc_voltage.png"), dpi=160)
+    plt.close(fig)
+
+    # --- Fig 4: AHF attenuation vs order ---------------------------------
+    k = ahf_response(orders, cfg)
+    att = np.abs(1 - k)
+    m = orders != 1
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    ax.bar(orders[m].astype(str), 20 * np.log10(att[m]), color="#2980b9", width=0.55)
+    ax.set_xlabel("harmonic order h"); ax.set_ylabel("residual  20log10|1 - g_h e^{j th_h}|  [dB]")
+    ax.set_title(f"AHF attenuation vs harmonic order (BW = {cfg.f_bw/1000:.1f} kHz, "
+                 f"delay = {cfg.t_delay*1e6:.0f} us)")
+    ax.grid(alpha=0.3, axis="y")
+    for i, (o, a) in enumerate(zip(orders[m], att[m])):
+        ax.text(i, 20 * np.log10(a) - 1.0, f"{20*np.log10(a):.1f}", ha="center", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(os.path.join(outdir, "fig4_ahf_attenuation.png"), dpi=160)
+    plt.close(fig)
+
+    print(f"[plots] 4 figures written to {os.path.normpath(outdir)}")
+
+
+def main():
+    p = argparse.ArgumentParser(description="AHF / THD simulation for a 3-phase EV depot")
+    p.add_argument("--plots", action="store_true", help="render PNG figures")
+    p.add_argument("--csv", action="store_true", help="export the spectrum to CSV")
+    p.add_argument("--i1", type=float, default=None, help="override fundamental current [A]")
+    p.add_argument("--bw", type=float, default=None, help="override AHF bandwidth [Hz]")
+    p.add_argument("--delay", type=float, default=None, help="override AHF residual delay [us]")
+    a = p.parse_args()
+
+    cfg = SystemConfig()
+    if a.i1:
+        cfg.i1_rms = a.i1
+    if a.bw:
+        cfg.f_bw = a.bw
+    if a.delay:
+        cfg.t_delay = a.delay * 1e-6
+
+    run(cfg, LoadSpectrum(), make_plots=a.plots, make_csv=a.csv)
+
+
+if __name__ == "__main__":
+    main()

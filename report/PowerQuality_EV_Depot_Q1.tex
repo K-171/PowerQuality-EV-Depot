@@ -1,0 +1,966 @@
+% =============================================================================
+%  POWER QUALITY & HARMONICS IN HIGH-POWER EV CHARGING DEPOTS
+%  Q1 Energy Portfolio -- Technical Report
+%  Compile:  pdflatex -interaction=nonstopmode PowerQuality_EV_Depot_Q1.tex  (x2)
+% =============================================================================
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathpazo}
+\usepackage[scaled=0.90]{helvet}
+\usepackage{amsmath,amssymb}
+\usepackage[left=2.5cm,right=2.5cm,top=2.8cm,bottom=2.6cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks,bookmarks=true]{hyperref}
+\tcbuselibrary{skins,breakable}
+
+% ---------------------------------------------------------------- palette ---
+\definecolor{accent}{HTML}{16537E}
+\definecolor{accentlt}{HTML}{EAF2F8}
+\definecolor{practice}{HTML}{1E6E4F}
+\definecolor{practicelt}{HTML}{EAF5F0}
+\definecolor{keylt}{HTML}{FDF3E3}
+\definecolor{keydk}{HTML}{9C6316}
+\definecolor{warn}{HTML}{B03A2E}
+\definecolor{warnlt}{HTML}{FBEEEC}
+\definecolor{gr}{HTML}{5D6D7E}
+\definecolor{rowg}{HTML}{F4F6F7}
+
+% ---------------------------------------------------------------- headings --
+\titleformat{\chapter}[display]
+  {\normalfont\sffamily\bfseries\color{accent}}
+  {\filright\Large CHAPTER \thechapter}{6pt}{\Huge}
+  [\vspace{2pt}{\color{accent}\titlerule[1.2pt]}]
+\titlespacing*{\chapter}{0pt}{-18pt}{26pt}
+\titleformat{\section}{\normalfont\sffamily\large\bfseries\color{accent}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\normalfont\sffamily\bfseries\color{black!80}}{\thesubsection}{0.6em}{}
+
+\pagestyle{fancy}\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\footnotesize\sffamily\color{gr} Power Quality \& Harmonics in High-Power EV Depots}
+\fancyhead[R]{\footnotesize\sffamily\color{gr} Q1 Portfolio}
+\fancyfoot[C]{\footnotesize\sffamily\color{gr}\thepage}
+\fancypagestyle{plain}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}%
+  \fancyfoot[C]{\footnotesize\sffamily\color{gr}\thepage}}
+
+\captionsetup{font=small,labelfont={sf,bf,color=accent},width=0.92\textwidth}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.25}
+
+% ---------------------------------------------------------------- boxes -----
+\newtcolorbox{practicebox}[1][]{breakable,enhanced,colback=practicelt,colframe=practice,
+  boxrule=0pt,leftrule=3pt,arc=1pt,left=8pt,right=8pt,top=6pt,bottom=6pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=practice,colbacktitle=practicelt,
+  title={IN PRACTICE},#1}
+\newtcolorbox{keybox}[1][]{breakable,enhanced,colback=keylt,colframe=keydk,
+  boxrule=0pt,leftrule=3pt,arc=1pt,left=8pt,right=8pt,top=6pt,bottom=6pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=keydk,colbacktitle=keylt,
+  title={KEY TAKEAWAYS},#1}
+\newtcolorbox{warnbox}[1][]{breakable,enhanced,colback=warnlt,colframe=warn,
+  boxrule=0pt,leftrule=3pt,arc=1pt,left=8pt,right=8pt,top=6pt,bottom=6pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=warn,colbacktitle=warnlt,
+  title={CAUTION},#1}
+\newtcolorbox{resultbox}[1][]{enhanced,colback=accentlt,colframe=accent,
+  boxrule=0.8pt,arc=2pt,left=10pt,right=10pt,top=8pt,bottom=8pt,#1}
+
+\newcommand{\eqbox}[1]{\begin{resultbox}\vspace{-6pt}#1\vspace{-6pt}\end{resultbox}}
+\newcommand{\ohm}{\ensuremath{\Omega}}
+
+\begin{document}
+
+% =========================================================== TITLE PAGE =====
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{1.6cm}
+{\sffamily\Large\color{gr} ÉCOLE NATIONALE SUPÉRIEURE D'ARTS ET MÉTIERS -- MEKNÈS}\\[3pt]
+{\sffamily\color{gr} Electromechanical Engineering \& Industrial Digitalization}\\[1.6cm]
+{\color{accent}\rule{\textwidth}{1.6pt}}\\[16pt]
+{\sffamily\bfseries\Huge\color{accent} Power Quality \& Harmonics}\\[10pt]
+{\sffamily\bfseries\LARGE in High-Power EV Charging Depots}\\[16pt]
+{\sffamily\large Active Harmonic Filtering, THD Modelling, and\\[3pt]
+Residual Current Device Selection under Smooth DC Leakage}\\[12pt]
+{\color{accent}\rule{\textwidth}{1.6pt}}\\[2.2cm]
+
+\begin{minipage}{0.86\textwidth}\centering
+\small\sffamily\color{black!75}
+A complete engineering study of a \textbf{590~kVA} three-phase EV fast-charging depot:
+derivation of the harmonic distortion metrics, a validated \texttt{numpy}/\texttt{scipy.fft}
+simulation of an Active Harmonic Filter, and a rigorous treatment of the magnetic
+desensitisation (``blinding'') of Type~A residual current devices under smooth DC
+earth leakage.
+\end{minipage}\\[2.4cm]
+
+{\sffamily\large\bfseries Iliass KAOUACHI}\\[4pt]
+{\sffamily\color{gr} 4th-year Engineering Student}\\[1.6cm]
+{\sffamily\color{gr} Q1 Energy Portfolio \quad$\cdot$\quad July 2026}
+\vfill
+{\footnotesize\sffamily\color{gr} All figures and numerical results in this report are reproducible from\\
+\texttt{src/ahf\_thd\_simulation.py} in the accompanying repository.}
+\end{center}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\cleardoublepage
+\pagenumbering{arabic}
+
+% ================================================================ CH 1 ======
+\chapter{Introduction and System Under Study}
+
+\section{The engineering problem}
+
+A three-phase AC/DC fast charger presents a \textbf{six-pulse rectifier front end} to the
+grid. Its input current is not a sinusoid: it is drawn in conduction blocks synchronised with
+the line-to-line voltage envelope. Because the load is balanced and three-wire, triplen
+harmonics cancel in the zero-sequence path and the \textbf{characteristic orders are
+$h = 6k \pm 1$}: 5, 7, 11, 13, 17, 19, 23, 25. The 5th and 11th are negative-sequence, the
+7th and 13th positive-sequence --- which is why the 5th and 11th are the orders that heat
+motors and produce torque pulsations elsewhere on the busbar.
+
+These currents are the \emph{symptom}. The \emph{problem} is the voltage distortion they
+create by flowing through the source impedance, because every other user connected to the
+Point of Common Coupling (PCC) is forced to accept that distorted voltage.
+
+Running in parallel with this, and largely uncoupled from it in the literature, is a
+\textbf{safety failure mode carried by the same converters}: smooth DC earth-leakage current
+returning through the protective earth conductor, which magnetically desensitises Type~A
+residual current devices. This report treats both, and shows where they intersect.
+
+\section{Scope}
+
+\begin{enumerate}[leftmargin=1.3em,itemsep=1pt]
+  \item Exact derivation of $\mathrm{THD}_I$ and $\mathrm{THD}_V$ from the Fourier series,
+        including the two competing normalisations and the exact conversion between them.
+  \item Propagation of harmonic currents into PCC voltage distortion, and a closed-form
+        engineering approximation that separates load signature from network stiffness.
+  \item A physically motivated Active Harmonic Filter model in which cancellation is limited
+        by control bandwidth and transport delay rather than assumed perfect.
+  \item Simulation results, validated by an internal analytic-vs-FFT cross-check.
+  \item The magnetics of Type~A RCD blinding under smooth DC, and a comparison of the
+        Type~A + RDC-DD and Type~B architectures.
+\end{enumerate}
+
+\section{Reference system}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} & \textbf{Basis} \\
+\midrule
+Nominal voltage & 400~V L-L (230.9~V L-N) & TN-S, three-phase four-wire \\
+Fundamental current $I_1$ & 850~A & $\approx$ 589~kVA; 12 $\times$ 60~kW chargers, diversity 0.8 \\
+Source resistance $R_s$ & 2.0~m\ohm & \multirow{2}{=}{1000~kVA / 6~\% transformer + $\sim$30~m LV busway} \\
+Source inductance $L_s$ & 45~$\mu$H & \\
+Short-circuit power $S_{sc}$ & 11.2~MVA & $R_{sce} = S_{sc}/S_{load} = 19$ \\
+Load signature $I_h/I_1$ & 15.5 / 8.9 / 4.5 / 3.2 / & \multirow{2}{=}{Orders 5, 7, 11, 13, 17, 19, 23, 25. Charger with 3~\% line reactor and DC-link capacitor.} \\
+ & 1.9 / 1.4 / 0.9 / 0.7~\% & \\
+Background distortion & $V_5$ 1.5~\%, $V_7$ 1.0~\%, & Pre-existing distortion imported \\
+ & $V_{11}$ 0.5~\%, $V_{13}$ 0.4~\% & from the MV supply \\
+AHF rating & 200~A rms & $f_{bw} = 2$~kHz, residual delay $T_d = 60~\mu$s \\
+Acquisition window & 10 cycles / 200~ms & $f_s = 25.6$~kHz, $\Delta f = 5$~Hz --- IEC 61000-4-7 \\
+\bottomrule
+\end{tabularx}
+\caption{Reference system parameters.}
+\end{table}
+
+\begin{practicebox}
+The acquisition window is not an arbitrary choice. IEC 61000-4-7 specifies a \textbf{10-cycle
+(200~ms) window at 50~Hz}, which produces exactly 5~Hz frequency bins. With an integer number
+of fundamental periods in the window, every harmonic of interest falls exactly on an FFT bin
+and \textbf{a rectangular window is exact --- no Hanning, no coherent-gain correction, zero
+spectral leakage}. Applying a Hanning window here, as many engineers reflexively do, would
+\emph{introduce} error rather than remove it.
+\end{practicebox}
+
+% ================================================================ CH 2 ======
+\chapter{Mathematical Foundations}
+
+\section{Fourier decomposition and total rms}
+
+Any periodic current of period $T = 1/f_1$ satisfying the Dirichlet conditions expands as
+\begin{equation}
+i(t) \;=\; I_0 \;+\; \sum_{h=1}^{\infty} \sqrt{2}\, I_h \cos\!\left(h\omega_1 t + \varphi_h\right),
+\qquad \omega_1 = 2\pi f_1 ,
+\end{equation}
+where $I_h$ is the \textbf{rms} magnitude of order $h$ (hence the $\sqrt{2}$ converting to
+peak amplitude) and $\varphi_h$ its phase. In phasor form $\bar I_h = I_h e^{j\varphi_h}$.
+
+Harmonics of different order are orthogonal over one period:
+\begin{equation}
+\frac{1}{T}\!\int_0^T \!\cos(h\omega_1 t + \varphi_h)\cos(k\omega_1 t + \varphi_k)\,\mathrm{d}t
+= \begin{cases} 0 & h \neq k\\[2pt] \tfrac12\cos(\varphi_h - \varphi_k) & h = k \end{cases}
+\end{equation}
+Squaring the series and integrating, every cross-term vanishes and each squared term
+contributes $(\sqrt2 I_h)^2\cdot\tfrac12 = I_h^2$. Hence Parseval's identity:
+\eqbox{\begin{equation}
+I_{rms} = \sqrt{\,I_0^2 + \sum_{h\geq 1} I_h^2\,}
+\end{equation}}
+
+\begin{practicebox}
+Equation~(2.3) is why harmonics cost money before they cost compliance. Cables, busbars and
+transformers are sized on $I_{rms}$, but useful power is carried almost entirely by $I_1$.
+In the reference case $I_{rms} = 865.0$~A against $I_1 = 850$~A: \textbf{15~A of current, and
+the $I^2R$ losses that go with it, doing no work whatsoever}.
+\end{practicebox}
+
+\section{The two THD normalisations}
+
+\textbf{Referred to the fundamental} (IEEE 519; what virtually every power-quality analyser
+displays):
+\eqbox{\begin{equation}
+\mathrm{THD}_{I,F} = \frac{\sqrt{\sum_{h\geq2} I_h^2}}{I_1}\times 100\,\%,
+\qquad
+\mathrm{THD}_{V,F} = \frac{\sqrt{\sum_{h\geq2} V_h^2}}{V_1}\times 100\,\%
+\end{equation}}
+
+\textbf{Referred to the total rms} (the IEC ``distortion factor'', used by some instruments):
+$\mathrm{THD}_{I,R} = \sqrt{\sum_{h\geq2} I_h^2}\,/\,I_{rms}$. From (2.3) with $I_0 = 0$ we
+have $I_{rms}^2 = I_1^2\left(1 + \mathrm{THD}_F^2\right)$, giving the \textbf{exact} conversion
+\eqbox{\begin{equation}
+\mathrm{THD}_R = \frac{\mathrm{THD}_F}{\sqrt{1+\mathrm{THD}_F^{\,2}}}
+\qquad\Longleftrightarrow\qquad
+\mathrm{THD}_F = \frac{\mathrm{THD}_R}{\sqrt{1-\mathrm{THD}_R^{\,2}}}
+\end{equation}}
+
+\begin{warnbox}
+\textbf{Worked check.} $\mathrm{THD}_F = 18.8897~\%$ gives
+$\mathrm{THD}_R = 0.188897/\sqrt{1+0.188897^2} = 18.5614~\%$, exactly as returned by the
+simulation. At $\approx$~19~\% the two definitions already differ by \textbf{0.33 percentage
+points} --- enough to argue about on a compliance report. \textbf{Always state which
+normalisation you used.}
+\end{warnbox}
+
+\section{Corollary: the true power factor ceiling}
+
+With a nearly sinusoidal voltage, only the fundamental current carries active power:
+$P = 3V_1I_1\cos\varphi_1$ and $S = 3V_1I_{rms}$. Therefore
+\eqbox{\begin{equation}
+\mathrm{PF} = \frac{P}{S} = \underbrace{\frac{I_1}{I_{rms}}}_{\displaystyle \mu\;=\;\frac{1}{\sqrt{1+\mathrm{THD}_F^2}}}
+\times\; \underbrace{\cos\varphi_1}_{\text{displacement}}
+\end{equation}}
+
+\begin{practicebox}
+At $\mathrm{THD}_I = 18.89~\%$ the distortion factor is $\mu = 0.98262$. \textbf{Even a charger
+with perfect unity displacement power factor can never exceed $\mathrm{PF} = 0.983$ at the
+revenue meter.} This is the number to put in front of a facilities manager being billed on
+kVA, and it converts a physics argument into a line on an invoice.
+\end{practicebox}
+
+% ================================================================ CH 3 ======
+\chapter{From Harmonic Current to PCC Voltage Distortion}
+
+\section{Thévenin model of the PCC}
+
+The upstream network (MV grid, distribution transformer, LV feeder) reduces, per phase and
+per harmonic, to an EMF $\bar E_h$ behind a series impedance
+$Z_s(h) = R_s + j\,h\,\omega_1 L_s$. Superposition at each harmonic frequency gives
+\eqbox{\begin{equation}
+\bar V_{PCC,h} \;=\; \bar E_h \;-\; Z_s(h)\,\bar I_h
+\end{equation}}
+
+The two terms are physically distinct and must never be conflated:
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt]
+\item $\bar E_h$ --- \textbf{background distortion imported from the utility}. The depot did
+      not create it, and \emph{no filter installed on the depot side can remove it}. It sets an
+      irreducible floor on the achievable $\mathrm{THD}_V$.
+\item $Z_s(h)\bar I_h$ --- \textbf{self-generated distortion}. This is what an AHF attacks.
+\end{itemize}
+
+For an ideal source ($\bar E_h = 0$, $h \geq 2$), substituting into (2.4):
+\begin{equation}
+\mathrm{THD}_V = \frac{\sqrt{\sum_{h\geq2}\left|R_s + j h\omega_1 L_s\right|^2 I_h^2}}{V_1}\times 100\,\%
+\end{equation}
+
+\section{The engineer's closed form}
+
+In any real LV network $h\omega_1 L_s \gg R_s$ for $h \geq 5$, so
+$|Z_s(h)| \approx h\,\omega_1 L_s = h\,|Z_s(1)|$. The fundamental short-circuit current at the
+PCC is $I_{sc} = V_1/|Z_s(1)|$, hence $V_h/V_1 \approx h\,I_h/I_{sc}$. Introducing the
+\textbf{short-circuit ratio} $R_{sce} = S_{sc}/S_{load} = I_{sc}/I_1$:
+
+\eqbox{\begin{equation}
+\boxed{\;\mathrm{THD}_V \;\approx\; \frac{K}{R_{sce}}\;}
+\qquad\text{with}\qquad
+K = \sqrt{\;\sum_{h\geq2} h^2\left(\frac{I_h}{I_1}\right)^{\!2}}
+\end{equation}}
+
+$K$ is a \textbf{pure signature of the load}, independent of the network. $R_{sce}$ is a
+\textbf{pure signature of the network}, independent of the load. Equation~(3.3) separates them
+cleanly and is the fastest feasibility test available before touching a simulator.
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Quantity} & \textbf{Value} & \\
+\midrule
+$K = \sqrt{\sum h^2 (I_h/I_1)^2}$ & 1.2866 & load signature \\
+$I_{sc}$ & 16\,175~A & network \\
+$R_{sce} = I_{sc}/I_1$ & 19.03 & network \\
+\midrule
+$\mathrm{THD}_V$ from closed form (3.3) & \textbf{6.76~\%} & \\
+$\mathrm{THD}_V$ exact, eq.~(3.2) & \textbf{6.75~\%} & error 0.2~\% \\
+\bottomrule
+\end{tabular}
+\caption{Validation of the closed-form approximation (ideal source, background excluded).}
+\end{table}
+
+\begin{keybox}
+Read the $h^2$ weighting in (3.3) carefully. The 13th harmonic, at only 3.2~\% of $I_1$,
+contributes $13^2 \times 0.032^2 = 0.173$ to $K$ --- \textbf{29~\% of the contribution of the
+5th} ($0.601$) despite being \textbf{five times smaller in current}.
+
+\medskip
+\textbf{A $\mathrm{THD}_I$ specification alone does not protect you.} This is precisely why
+IEEE 519 tabulates \emph{individual-order} current limits in bands
+($h<11$, $11\le h<17$, $17\le h<23$, $23\le h<35$, $h\ge35$) that tighten with order, rather
+than a single aggregate number.
+\end{keybox}
+
+% ================================================================ CH 4 ======
+\chapter{Active Harmonic Filtering: The Cancellation Algebra}
+
+\section{Ideal shunt injection}
+
+The AHF is a current-controlled voltage-source inverter connected in \textbf{shunt} at the
+PCC. Kirchhoff's current law at the injection node gives
+$i_{grid}(t) = i_{load}(t) + i_{AHF}(t)$. Ideally
+\begin{equation}
+i_{AHF}(t) = -\sum_{h\geq2}\sqrt{2}\,I_h\cos(h\omega_1 t + \varphi_h)
+\end{equation}
+--- an exact phase-opposed replica of the harmonic content, with the fundamental deliberately
+excluded: an AHF must never source or sink fundamental active power beyond its own losses.
+
+\section{Real injection: two error mechanisms}
+
+No converter reproduces $-\bar I_h$ exactly. Two independent, physically distinct mechanisms
+degrade it:
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+\textbf{Mechanism} & \textbf{Symbol} & \textbf{Physical origin} \\
+\midrule
+Finite closed-loop bandwidth & $g_h$ & current regulator roll-off + LCL output filter \\
+Residual transport delay & $\theta_h$ & harmonic extraction window, ADC $\to$ DSP compute,
+PWM update, dead-time \\
+\bottomrule
+\end{tabularx}
+\caption{The two error terms that decide real AHF performance.}
+\end{table}
+
+Modelling the injection as $\bar I_{AHF,h} = -\,g_h e^{j\theta_h}\bar I_{load,h}$ with
+\begin{equation}
+g_h = \frac{1}{\sqrt{1+\left(h f_1/f_{bw}\right)^2}},
+\qquad
+\theta_h = h\,\omega_1 T_d ,
+\end{equation}
+the current the grid actually sees is
+$\bar I_{grid,h} = \bar I_{load,h}\left(1 - g_h e^{j\theta_h}\right)$, and the attenuation of
+order $h$ is
+\eqbox{\begin{equation}
+A(h) \;=\; \frac{|\bar I_{grid,h}|}{|\bar I_{load,h}|}
+\;=\; \left|1 - g_h e^{j\theta_h}\right|
+\;=\; \sqrt{1 - 2 g_h\cos\theta_h + g_h^2}
+\end{equation}}
+
+\section{The 6~dB/octave delay penalty}
+
+Set $g_h = 1$ --- a filter with \emph{perfect gain}. Using
+$1 - e^{j\theta} = -2j\sin(\theta/2)\,e^{j\theta/2}$:
+\eqbox{\begin{equation}
+A(h)\big|_{g_h=1} = 2\left|\sin\!\left(\tfrac{\theta_h}{2}\right)\right|
+\;\approx\; \theta_h \;=\; h\,\omega_1 T_d \qquad (\theta_h \ll 1)
+\end{equation}}
+
+\begin{keybox}
+\textbf{Residual harmonic content grows \emph{linearly} with harmonic order --- even for an AHF
+with perfect gain --- purely because of control delay.} That is $+6$~dB of residual per
+doubling of $h$.
+
+\medskip
+This is the single most useful result for AHF specification. It explains why every
+manufacturer's datasheet leads with 5th-harmonic performance and goes quiet about the 23rd,
+and why \textbf{``98~\% cancellation'' is a meaningless claim unless the harmonic order is
+stated}.
+\end{keybox}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$h$ & $\theta_h$ [rad] & $2\sin(\theta_h/2)$ & $A(h)$ exact & $A(h)$ [dB] \\
+\midrule
+5  & 0.0943 & 0.0942 & 0.0942 & $-20.5$ \\
+7  & 0.1320 & 0.1319 & 0.1317 & $-17.6$ \\
+11 & 0.2074 & 0.2070 & 0.2064 & $-13.7$ \\
+13 & 0.2450 & 0.2444 & 0.2434 & $-12.3$ \\
+17 & 0.3204 & 0.3191 & 0.3163 & $-10.0$ \\
+25 & 0.4712 & 0.4669 & 0.4560 & $-6.8$ \\
+\bottomrule
+\end{tabular}
+\caption{AHF attenuation vs harmonic order, $T_d = 60~\mu$s, $f_{bw} = 2$~kHz. The delay term
+dominates the bandwidth term at every order; the linear approximation (4.4) is within 2~\% up
+to the 13th.}
+\end{table}
+
+\begin{practicebox}
+Because the delay term dominates, \textbf{halving $T_d$ buys roughly 6~dB at \emph{every}
+order, whereas doubling $f_{bw}$ buys almost nothing} in this design. Engineering effort
+belongs in predictive/repetitive control and in shortening the extraction-to-PWM path --- not
+in chasing current-loop bandwidth. If a supplier proposes a faster loop as the fix,
+ask for the transport delay figure instead.
+\end{practicebox}
+
+\section{AHF sizing}
+
+The converter must supply the full rms of everything it cancels:
+$I_{AHF,rms} = \sqrt{\sum_{h\geq2} g_h^2 I_h^2} = 158.4$~A rms (315~A peak). Specified at
+200~A, the unit runs at \textbf{79~\% loading}.
+
+\begin{practicebox}
+\textbf{Never size an AHF at 100~\%.} Harmonic content rises as chargers de-rate at high state
+of charge, the depot load profile is not the design point, and headroom is what preserves the
+phase margin of the current loop. 75--85~\% is a defensible design target.
+\end{practicebox}
+
+% ================================================================ CH 5 ======
+\chapter{Simulation Results}
+
+\section{Method and self-validation}
+
+The model (\texttt{src/ahf\_thd\_simulation.py}) computes every quantity twice by independent
+routes: \textbf{analytically} in the phasor domain, and \textbf{numerically} by applying
+\texttt{scipy.fft} to a synthesized time-domain waveform. Both results are printed side by
+side at every run.
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Quantity} & \textbf{Analytic} & \textbf{scipy.fft} & \textbf{$\Delta$} \\
+\midrule
+$\mathrm{THD}_I$ unmitigated [\%] & 18.8897 & 18.8897 & $0.00\times10^{0}$ \\
+$\mathrm{THD}_I$ mitigated [\%]   & 2.4132  & 2.4132  & $1.78\times10^{-15}$ \\
+$\mathrm{THD}_V$ unmitigated [\%] & 8.2768  & 8.2768  & $3.55\times10^{-15}$ \\
+$\mathrm{THD}_V$ mitigated [\%]   & 2.6526  & 2.6526  & $1.33\times10^{-15}$ \\
+\bottomrule
+\end{tabular}
+\caption{Internal cross-check. Agreement to machine precision. If this test ever fails, the
+model --- not the grid --- is broken.}
+\end{table}
+
+\section{Headline results}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{Metric} & \textbf{AHF off} & \textbf{AHF on} & \textbf{Reduction} \\
+\midrule
+$\mathrm{THD}_I$ (ref.\ fundamental) & \textbf{18.89~\%} & \textbf{2.41~\%} & $-87.2~\%$ \\
+$\mathrm{THD}_I$ (ref.\ total rms)   & 18.56~\% & 2.41~\% & $-87.0~\%$ \\
+$\mathrm{THD}_V$ at the PCC          & \textbf{8.28~\%} & \textbf{2.65~\%} & $-68.0~\%$ \\
+RMS current                          & 865.0~A & 850.3~A & $-1.7~\%$ \\
+Crest factor                         & 1.282 & 1.413 & $\rightarrow\sqrt2$ \\
+Distortion factor $\mu$              & 0.9826 & 0.9997 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Distortion metrics before and after Active Harmonic Filtering.}
+\end{table}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}Xccl@{}}
+\toprule
+\textbf{Compliance criterion} & \textbf{AHF off} & \textbf{AHF on} & \textbf{Result} \\
+\midrule
+Project target --- $\mathrm{THD}_V < 3~\%$ & FAIL & \textbf{PASS} & 2.65~\% \\
+IEEE 519-2022 --- $\mathrm{THD}_V < 5~\%$ ($V \leq 1$~kV) & FAIL (8.28~\%) & \textbf{PASS} & \\
+EN 50160 --- $\mathrm{THD}_V < 8~\%$ (LV) & FAIL (8.28~\%) & \textbf{PASS} & \\
+\bottomrule
+\end{tabularx}
+\caption{Compliance assessment at the Point of Common Coupling.}
+\end{table}
+
+\begin{warnbox}
+\textbf{The most valuable line in this study.} Of the 2.65~\% residual $\mathrm{THD}_V$,
+\textbf{1.93~\% is background distortion imported from the MV supply} and only
+$\sqrt{2.65^2-1.93^2} = 1.82~\%$ is self-generated. Had the incoming supply been clean, the AHF
+would have reached $\approx 1.8~\%$.
+
+\medskip
+\textbf{Conversely: if the utility background were 3~\%, no depot-side filter of any size could
+meet a 3~\% target.} Always measure the background \emph{before} writing an AHF specification
+--- otherwise you may be contractually committing to something that is physically unreachable.
+\end{warnbox}
+
+\begin{keybox}
+The crest factor moving $1.282 \rightarrow 1.413$ is a useful independent sanity check. A
+flat-topped six-pulse waveform necessarily has $\mathrm{CF} < \sqrt2$; a pure sinusoid has
+$\mathrm{CF} = \sqrt2 = 1.4142$ exactly. Any model returning $\mathrm{CF} > \sqrt2$ for a
+rectifier current has a phase-angle error in its harmonic definition.
+\end{keybox}
+
+\section{Figures}
+
+\begin{figure}[h!]\centering
+\includegraphics[width=0.93\textwidth]{../figures/fig1_waveform_correction.png}
+\caption{Time-domain cancellation. Top: the flat-topped six-pulse load current
+($\mathrm{THD}_I = 18.89~\%$). Middle: the AHF injected current, a phase-opposed image of the
+harmonic content only. Bottom: the resulting grid current ($\mathrm{THD}_I = 2.41~\%$).}
+\end{figure}
+
+\begin{figure}[h!]\centering
+\includegraphics[width=0.93\textwidth]{../figures/fig2_fft_spectrum.png}
+\caption{Current harmonic spectrum computed with \texttt{scipy.fft} over a 10-cycle
+rectangular window (IEC 61000-4-7). Logarithmic ordinate, normalised to $I_1$. Note that
+attenuation visibly worsens with harmonic order --- the delay penalty of eq.~(4.4).}
+\end{figure}
+
+\begin{figure}[h!]\centering
+\includegraphics[width=0.93\textwidth]{../figures/fig3_pcc_voltage.png}
+\caption{Phase-to-neutral voltage at the Point of Common Coupling, with and without the AHF.
+The residual distortion with the filter active is dominated by the imported background, not by
+the depot.}
+\end{figure}
+
+\begin{figure}[h!]\centering
+\includegraphics[width=0.93\textwidth]{../figures/fig4_ahf_attenuation.png}
+\caption{Achieved attenuation per harmonic order. The monotonic degradation with $h$ is the
+direct signature of the transport delay $T_d$, not of insufficient converter rating.}
+\end{figure}
+
+\clearpage
+
+% ================================================================ CH 6 ======
+\chapter{RCD Blinding: The Physics of Magnetic Desensitisation}
+
+\begin{warnbox}
+\textbf{The failure mode in one sentence.} A Type~A RCD subjected to more than a few
+milliamps of \emph{smooth} DC residual current does not fail loudly --- it silently re-rates
+itself upward, so a device stamped \textbf{30~mA} may only respond at several hundred
+milliamps, while continuing to pass its own test button and a standard AC RCD tester.
+\end{warnbox}
+
+\section{Where the smooth DC comes from}
+
+In \textbf{Mode 3} charging (IEC 61851-1), the EVSE switches and meters AC only; the AC/DC
+conversion happens \emph{inside the vehicle}. The DC leakage therefore originates in equipment
+the installation designer does not control and cannot inspect.
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}XXl@{}}
+\toprule
+\textbf{Source} & \textbf{Mechanism} & \textbf{Character} \\
+\midrule
+On-board charger DC stage $\to$ chassis & degraded insulation, condensation, ageing potting & smooth DC \\
+HV traction battery (400/800~V) $\to$ chassis & pack insulation resistance, coolant ingress & smooth DC \\
+Single semiconductor failure in the OBC bridge & half-wave rectification & pulsating DC, mean $I_{pk}/\pi$ \\
+PFC boost stage & asymmetric switching, unbalanced inductors & smooth DC on ripple \\
+EMI Y-capacitors (line $\to$ PE) & displacement current at $f_1$ and $f_{sw}$ & AC + HF \\
+\bottomrule
+\end{tabularx}
+\caption{Origins of DC earth-leakage current in a Mode 3 EV installation.}
+\end{table}
+
+\begin{practicebox}
+This is precisely why IEC 62955 exists: \textbf{the EVSE cannot know which vehicle will plug
+in}, so protection must be specified for the worst credible vehicle, not the best.
+\end{practicebox}
+
+\section{How a Type A RCD senses residual current}
+
+The live conductors pass through the window of a summation current transformer; the protective
+earth conductor does not. The core therefore sees the vector sum
+$\bar i_\Delta = \bar i_{L1} + \bar i_{L2} + \bar i_{L3} + \bar i_N$, which is zero in a healthy
+circuit. With a single primary pass, the magnetising field is
+\begin{equation}
+H = \frac{N_p\, i_\Delta}{l_e} = \frac{i_\Delta}{l_e},
+\qquad l_e = \frac{\pi (OD + ID)}{2}
+\end{equation}
+For a representative 40~A toroid (OD 25~mm, ID 15~mm, height 10~mm):
+$l_e = 62.8$~mm, $A_e \approx 37.5$~mm$^2$, giving $H = 0.0159$~A/m per milliamp.
+
+The secondary EMF driving the trip mechanism is
+\eqbox{\begin{equation}
+e_s = -N_s\frac{\mathrm{d}\Phi}{\mathrm{d}t}
+    = -N_s A_e\,\mu_0\,\mu_\Delta(H)\,\frac{\mathrm{d}H}{\mathrm{d}t}
+\end{equation}}
+
+Equation~(6.2) contains the whole story: \textbf{the output signal is proportional to
+$\mu_\Delta$, the incremental (small-signal) permeability at the operating point --- not to the
+catalogue initial permeability $\mu_i$.}
+
+\section{Step 1 --- DC produces a constant field; AC does not}
+
+Decomposing $i_\Delta(t) = I_{DC} + \sqrt2 I_{AC}\cos\omega t$ gives
+$H(t) = H_{DC} + H_{AC,pk}\cos\omega t$. An AC residual current makes the operating point swing
+symmetrically about the origin; a \textbf{smooth DC residual current shifts the whole excursion
+off the origin and keeps it there}, for as long as the vehicle is plugged in.
+
+\section{Step 2 --- The bias is large relative to the signal to be detected}
+
+Taking the ratio of the two fields, the geometry cancels \emph{exactly}:
+\eqbox{\begin{equation}
+\frac{H_{DC}}{H_{AC,pk}} = \frac{I_{DC}}{\sqrt2\,I_{\Delta n}}
+\end{equation}}
+
+\begin{keybox}
+\textbf{The severity of DC blinding does not depend on core size --- only on the ratio of the
+DC leakage to the RCD's rated sensitivity.} And the ratio inverts the intuition:
+\textbf{the more sensitive the RCD, the more vulnerable it is}. Fitting a 10~mA device
+``to be safer'' around DC leakage makes matters worse, not better.
+\end{keybox}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+$I_{DC}$ & \textbf{10~mA RCD} & \textbf{30~mA RCD} & \textbf{100~mA RCD} & \textbf{300~mA RCD} \\
+\midrule
+6~mA  & 42.4~\% & \textbf{14.1~\%} & 4.2~\% & 1.4~\% \\
+10~mA & 70.7~\% & 23.6~\% & 7.1~\% & 2.4~\% \\
+30~mA & 212~\% & \textbf{70.7~\%} & 21.2~\% & 7.1~\% \\
+60~mA & 424~\% & \textbf{141~\%} & 42.4~\% & 14.1~\% \\
+\bottomrule
+\end{tabular}
+\caption{$H_{DC}/H_{AC,pk}$ as a function of smooth DC leakage and RCD sensitivity. At 60~mA of
+smooth DC on a 30~mA device the DC field \emph{exceeds} the entire AC peak field: the flux
+excursion never crosses zero and the core operates permanently in one quadrant.}
+\end{table}
+
+\section{Step 3 --- Permeability collapse, not bulk saturation}
+
+Most treatments become sloppy here, so let us be precise. \textbf{Reaching $B_s \approx 1.2$~T
+requires far more current than 6~mA:}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabular}{@{}rrr@{}}
+\toprule
+$\mu_i$ & $H$ at $B_s = 1.2$~T & equivalent $I_{DC}$ \\
+\midrule
+50\,000  & 19.1~A/m & $\approx$ 1200~mA \\
+80\,000  & 11.9~A/m & $\approx$ 750~mA \\
+150\,000 & 6.4~A/m  & $\approx$ 400~mA \\
+\bottomrule
+\end{tabular}
+\caption{Current required for true bulk saturation of the toroid. At $I_{DC} = 6$~mA,
+$B_{DC} \approx 9.6$~mT --- only \textbf{0.8~\% of $B_s$}.}
+\end{table}
+
+So bulk saturation is \emph{not} the mechanism at 6~mA. What actually happens is subtler:
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=4pt]
+\item \textbf{Incremental permeability collapse (dominant).} The $\mu_i > 10^5$ figures quoted
+for nanocrystalline and Mu-metal cores are \emph{initial} permeabilities, measured at vanishing
+field with the domain structure completely unpinned. Magnetisation near the origin proceeds
+almost entirely by frictionless 180$^\circ$ domain-wall motion --- which is exactly why $\mu_i$
+is so enormous. A small unidirectional field \textbf{displaces and pins the domain walls
+against their anisotropy barriers}, and the reversible mobility remaining for a superimposed AC
+excitation, $\mu_\Delta = \mu_0^{-1}(\partial B/\partial H)|_{H_{DC}}$, falls steeply within the
+first fraction of an A/m. \emph{A core selected because it is exquisitely soft is, for the same
+reason, exquisitely sensitive to DC bias: softness and DC immunity are directly opposed design
+objectives.}
+
+\item \textbf{Asymmetric flux excursion.} With $H_{DC}\neq0$, the two half-cycles no longer
+produce equal $|\Delta B|$. A voltage-independent RCD trips via a permanent-magnet polarised
+relay whose armature releases only when a flux change of the \emph{correct polarity} delivers
+sufficient volt-seconds. The biased half-cycle is clipped and the trip threshold rises.
+
+\item \textbf{The specified fault waveform is already DC-biased.} A Type~A is defined by its
+ability to trip on \emph{pulsating} DC. A half-wave rectified fault of peak $I_{pk}$ carries a
+mean of $I_{pk}/\pi \approx 0.318\,I_{pk}$ --- the core is \emph{already} biased by the fault
+waveform itself. Additional smooth DC stacks on a design margin that has already been partly
+consumed. \textbf{This, not $B_s$, is the origin of the 6~mA figure}, which appears in
+IEC 61008-1 cl.~9.9.4 as the superimposed smooth DC under which a Type~A must still trip.
+\end{enumerate}
+
+\section{Step 4 --- The observable consequence}
+
+From (6.2), the trip signal is proportional to $\mu_\Delta$, so
+\eqbox{\begin{equation}
+I_{trip,\text{effective}} \;\propto\; \frac{1}{\mu_\Delta(H_{DC})}
+\end{equation}}
+If the DC bias halves $\mu_\Delta$, the device needs twice the AC residual current to trip. A
+factor-of-five reduction turns a nameplate 30~mA device into one that responds at
+$\approx$~150~mA.
+
+\begin{warnbox}
+The 30~mA threshold is chosen with reference to the body-current/time zones of
+\textbf{IEC 60479-1}, to keep a shock event out of zone AC-4 (where ventricular fibrillation
+becomes probable) for realistic disconnection times. A device that has silently re-rated itself
+into the hundreds of milliamps no longer provides \emph{additional protection against direct
+contact} in any meaningful sense --- while remaining fully compliant-looking in the
+distribution board.
+\end{warnbox}
+
+\section{Why the blinding is invisible to normal testing}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+\textbf{Test} & \textbf{What it does} & \textbf{Why it misses blinding} \\
+\midrule
+Test button & Injects AC through an internal resistor & Purely AC; verifies the mechanism, not
+the sensitivity. Passes with a badly biased core. \\
+Standard RCD tester & AC test current, EV usually unplugged & The DC bias is \emph{absent at the
+moment of test}. Passes, then blinds again the moment a vehicle connects. \\
+Insulation resistance test & 500~V DC, circuit isolated & Measures insulation, not RCD
+sensitivity. \\
+Visual inspection & --- & There is nothing to see. \\
+\bottomrule
+\end{tabularx}
+\caption{Why routine verification does not detect a blinded RCD.}
+\end{table}
+
+\begin{practicebox}
+On any depot commissioning, measure the PE conductor with a \textbf{true-DC-capable leakage
+clamp (Hall-effect or fluxgate, not a plain CT clamp)} under full simultaneous charging load.
+\textbf{A plain AC leakage clamp reads approximately 0~mA on a pure DC leakage} and will tell
+you everything is fine.
+\end{practicebox}
+
+\section{How a Type B solves it --- by weaponising the same saturation}
+
+The DC-detection channel of a Type~B RCD deliberately drives a second core into deep saturation
+and reads the \emph{asymmetry} --- a \textbf{fluxgate} (magnetic modulator).
+
+An auxiliary oscillator saturates the core symmetrically at $\pm B_s$ every half period. With
+$I_{DC} = 0$ the saturation instants are symmetric and the excitation current contains
+\textbf{odd harmonics only}. With $I_{DC} \neq 0$, the DC MMF advances one saturation instant
+and delays the other; the waveform loses half-wave symmetry $f(t+T/2) = -f(t)$, and loss of
+half-wave symmetry is \emph{exactly} the condition for \textbf{even harmonics} to exist in a
+Fourier series. Synchronous demodulation of the second harmonic yields an output proportional
+to and signed with $I_{DC}$, resolving well below 1~mA.
+
+\begin{keybox}
+\textbf{A signal that is invisible to a linear transformer becomes visible the moment you make
+the transformer deliberately non-linear.} Type~A is defeated by core saturation; the fluxgate
+inside a Type~B weaponises it.
+
+\medskip
+The cost of this elegance: the fluxgate channel needs an \textbf{auxiliary supply}. A Type~B's
+DC function is therefore voltage-dependent --- which is why Type~B devices are larger, carry
+electronics, and must be specified with attention to their behaviour on loss of that supply.
+\end{keybox}
+
+An \textbf{RDC-DD to IEC 62955} uses the same fluxgate principle, but as a dedicated,
+simplified, DC-only detector with a single fixed 6~mA threshold, built into the EVSE.
+
+% ================================================================ CH 7 ======
+\chapter{Architecture Comparison and Selection}
+
+\section{Type A + RDC-DD versus Type B}
+
+\begin{small}\sffamily
+\begin{longtable}{@{}p{3.6cm}p{5.2cm}p{5.2cm}@{}}
+\toprule
+\textbf{Criterion} & \textbf{Type A + RDC-DD} & \textbf{Type B} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Criterion} & \textbf{Type A + RDC-DD} & \textbf{Type B} \\
+\midrule
+\endhead
+Governing standard & IEC 61008-1 / 61009-1 \textbf{+} IEC 62955 & IEC 62423 (additional to IEC 61008-1 / 61009-1) \\
+AC sinusoidal residual & Yes (Type A channel) & Yes \\
+Pulsating DC residual & Yes (Type A channel) & Yes \\
+Pulsating DC on smooth DC & Up to \textbf{6~mA} superimposed (IEC 61008-1 cl.~9.9.4) & Full range \\
+Smooth DC residual & \textbf{Detected and disconnected at $\geq$ 6~mA} --- not measured or protected against beyond that & \textbf{Trips on smooth DC as a protective function}, with a defined $I_{\Delta n}$ \\
+Frequency range & $\approx$ 50/60~Hz + pulsating DC & \textbf{Up to 1000~Hz} --- covers converter switching leakage \\
+DC detection principle & Fluxgate module, single 6~mA threshold & Fluxgate channel with graded response \\
+Physical location & RDC-DD \emph{inside} the EVSE; Type A in the board & Single device in the board (or as an RCBO) \\
+Auxiliary supply & Required (inside a powered appliance) & \textbf{Required} for the DC channel \\
+On aux-supply loss & EVSE de-energises --- intrinsically safe & Device-dependent --- \textbf{check the datasheet} \\
+Above 6~mA DC & RDC-DD opens the contactor: protection preserved by \emph{removing the source} & Type B trips on the DC fault: protection preserved by \emph{detecting the fault} \\
+Relative device cost & $\approx 1\times$; RDC-DD premium usually already in the EVSE price & Typically \textbf{5--10$\times$} an equivalent Type A \\
+DIN width & 2--4 modules & Commonly 4--6 modules --- check the board schedule \\
+Retrofit & Easy \emph{if} the EVSE is RDC-DD equipped & May not physically fit an existing consumer unit \\
+Protects other circuits on the same RCD & \textbf{No} --- the RDC-DD is inside one charger & \textbf{Yes} --- protection is at the board \\
+Depot, many chargers on one busbar & \textbf{Weak point}: each RDC-DD sees only its own charger; the upstream Type A sees the arithmetic sum & \textbf{Robust} --- the DC channel measures the true summed residual \\
+BS 7671 / IEC 60364-7-722 & Accepted route & Accepted route \\
+\bottomrule
+\caption{Type A + RDC-DD versus Type B architectures for EV charging installations.}
+\end{longtable}
+\end{small}
+
+\section{The depot aggregation trap}
+
+\begin{warnbox}
+An RDC-DD guarantees that \textbf{one charger} contributes less than 6~mA of smooth DC. It says
+nothing about \textbf{twelve chargers on one busbar}. Leakage currents in the PE conductor
+\textbf{sum arithmetically}. Twelve compliant chargers, each sitting at a perfectly legal 4~mA,
+present \textbf{48~mA of smooth DC} to any shared upstream Type~A RCD --- eight times its
+qualification limit, and 141~\% of the peak AC field it is supposed to be sensing.
+
+\medskip
+\textbf{Design rule: every RCD in series with a potential smooth-DC source must itself be
+DC-tolerant --- not just the one nearest the charger.} A Type~B downstream does \emph{not}
+protect a Type~A upstream: operational (non-fault) DC leakage flows through both, continuously,
+whenever a vehicle is plugged in.
+\end{warnbox}
+
+\section{Selection guidance}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}Xl@{}}
+\toprule
+\textbf{Situation} & \textbf{Recommended architecture} \\
+\midrule
+Single domestic wallbox, EVSE certified with integral RDC-DD & Type A + RDC-DD \\
+Single wallbox, EVSE with no documented RDC-DD & \textbf{Type B} \\
+Any RCD shared between an EV circuit and other circuits & \textbf{Type B} \\
+Depot / multiple chargers on a common upstream RCD & \textbf{Type B upstream}, regardless of charger contents \\
+Circuit also feeding a VSD or frequency converter & \textbf{Type B} (Type F tolerates only 10~mA) \\
+Any three-phase charger & \textbf{Type B} --- Type F is defined for single-phase applications \\
+\bottomrule
+\end{tabularx}
+\caption{RCD architecture selection matrix.}
+\end{table}
+
+\begin{practicebox}
+\textbf{Type F} (IEC 62423) extends Type~A to composite mixed-frequency residual currents from
+\emph{single-phase} frequency converters and tolerates smooth DC up to \textbf{10~mA} rather
+than 6~mA. It is \emph{not} a substitute for Type~B on a three-phase EV circuit.
+\textbf{``Type EV''} devices integrate the Type~A function and 6~mA DC detection into one
+DIN-rail unit; functionally this is the Type~A~+~RDC-DD architecture in one enclosure, and it
+carries the same aggregation caveat.
+\end{practicebox}
+
+% ================================================================ CH 8 ======
+\chapter{Where the Two Halves Meet}
+
+The harmonic study and the RCD study are not independent, and the connection is the part that
+usually gets missed.
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=5pt]
+\item \textbf{The same converter creates both problems.} The rectifier front end that injects
+5th\slash 7th\slash 11th\slash 13th harmonics into the phase conductors is the same stage whose DC bus leaks
+smooth DC into the protective earth.
+
+\item \textbf{High-frequency leakage consumes the RCD's trip budget.} The EMI Y-capacitors and
+the common-mode $\mathrm{d}v/\mathrm{d}t$ of the converter push a continuous HF leakage current
+--- often 2--5~mA per charger --- through the same toroid. That current is not a fault, but it
+sits on top of the trip threshold. Combine it with smooth DC bias and \textbf{nuisance tripping
+and blinding become two ends of the same margin problem}.
+
+\item \textbf{AHF sizing and RCD sizing share a root cause.} Both are driven by how non-linear
+the front end is.
+\end{enumerate}
+
+\begin{keybox}
+An \textbf{active front end (AFE)} charger with $\mathrm{THD}_I < 5~\%$ reduces the required
+AHF rating \emph{and} reduces common-mode leakage. \textbf{Specifying better chargers is
+usually cheaper than mitigating worse ones.} The calculation to put in front of the client is
+(AHF capex + Type~B capex + harmonic losses over the asset life) versus the AFE price premium.
+\end{keybox}
+
+\section{Limitations of this study}
+
+This is a \textbf{steady-state, single-phase-equivalent, frequency-domain} study. It
+deliberately does not model:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+\item \textbf{Unbalance and negative/zero-sequence effects.} The depot is assumed balanced;
+real depots are not. Triplen harmonics in the neutral are out of scope and are a genuine sizing
+issue for a four-wire busway.
+\item \textbf{Harmonic resonance with power-factor-correction capacitors.} If PFC capacitors
+are present, the parallel resonance $h_{res} \approx \sqrt{S_{sc}/Q_c}$ can amplify a nearby
+order by an order of magnitude. \textbf{Adding a capacitor bank to this model without checking
+$h_{res}$ would be a serious error.}
+\item \textbf{AHF closed-loop dynamics and stability.} $g_h$ and $\theta_h$ are prescribed, not
+derived from a controller design.
+\item \textbf{Charger current versus state of charge.} Harmonic content rises as chargers taper
+at high SoC; the spectrum here is a single operating point.
+\item \textbf{Thermal derating.} Transformer K-factor derating and cable sizing under harmonic
+loading are the subject of the Q2 study.
+\end{itemize}
+
+\section{Conclusion}
+
+A 590~kVA EV fast-charging depot behind a typical 1000~kVA / 6~\% transformer produces
+$\mathrm{THD}_I = 18.9~\%$ and drives the busbar to $\mathrm{THD}_V = 8.3~\%$, failing both
+IEEE 519-2022 and EN 50160. A 200~A Active Harmonic Filter with a 2~kHz current loop and 60~$\mu$s
+residual transport delay brings the PCC to $\mathrm{THD}_V = 2.65~\%$, satisfying the 3~\%
+project target --- but $1.93$ of those $2.65$ percentage points are imported from the utility
+and are outside the depot's control.
+
+Three results generalise beyond this case: distortion at the PCC scales as $K/R_{sce}$ with an
+$h^2$-weighted load signature; AHF residual grows \emph{linearly} with harmonic order from
+transport delay alone; and RCD blinding severity depends only on $I_{DC}/(\sqrt2 I_{\Delta n})$,
+making the most sensitive devices the most vulnerable and making \textbf{Type~B mandatory on any
+shared upstream device in a multi-charger depot}.
+
+% ============================================================== APPENDIX ====
+\appendix
+\chapter{Formula Summary}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}lXl@{}}
+\toprule
+\textbf{Quantity} & \textbf{Expression} & \textbf{Eq.} \\
+\midrule
+Total rms & $I_{rms} = \sqrt{I_0^2 + \sum_{h\geq1} I_h^2}$ & (2.3) \\
+THD (fundamental ref.) & $\mathrm{THD}_F = \sqrt{\sum_{h\geq2} X_h^2}\,/\,X_1$ & (2.4) \\
+THD (rms ref.) & $\mathrm{THD}_R = \mathrm{THD}_F/\sqrt{1+\mathrm{THD}_F^2}$ & (2.5) \\
+Power factor & $\mathrm{PF} = \cos\varphi_1/\sqrt{1+\mathrm{THD}_F^2}$ & (2.6) \\
+PCC voltage & $\bar V_{PCC,h} = \bar E_h - Z_s(h)\bar I_h$ & (3.1) \\
+Source impedance & $Z_s(h) = R_s + j h\omega_1 L_s$ & --- \\
+$\mathrm{THD}_V$ closed form & $\mathrm{THD}_V \approx K/R_{sce}$, $K=\sqrt{\sum h^2 (I_h/I_1)^2}$ & (3.3) \\
+AHF attenuation & $A(h) = |1 - g_h e^{j\theta_h}| = \sqrt{1-2g_h\cos\theta_h+g_h^2}$ & (4.3) \\
+Delay penalty & $A(h)|_{g=1} = 2|\sin(\theta_h/2)| \approx h\omega_1 T_d$ & (4.4) \\
+AHF rating & $I_{AHF,rms} = \sqrt{\sum_{h\geq2} g_h^2 I_h^2}$ & --- \\
+RCD field & $H = i_\Delta/l_e$, $\;l_e = \pi(OD+ID)/2$ & (6.1) \\
+RCD trip signal & $e_s = -N_s A_e \mu_0 \mu_\Delta(H)\,\mathrm{d}H/\mathrm{d}t$ & (6.2) \\
+Blinding severity & $H_{DC}/H_{AC,pk} = I_{DC}/(\sqrt2 I_{\Delta n})$ & (6.3) \\
+PFC resonance & $h_{res} \approx \sqrt{S_{sc}/Q_c}$ & --- \\
+\bottomrule
+\end{tabularx}
+\caption{Formula summary for rapid reuse.}
+\end{table}
+
+\chapter{Standards Referenced}
+
+\begin{table}[h!]\centering\small\sffamily
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Standard} & \textbf{Scope in this work} \\
+\midrule
+IEEE Std 519-2022 & $\mathrm{THD}_V$ / TDD limits; individual-order current limits \\
+IEC 61000-4-7 & 10-cycle measurement window; harmonic grouping \\
+IEC 61000-2-4 & Compatibility levels in industrial plants \\
+IEC 61000-3-12 & Origin of the $R_{sce}$ short-circuit ratio concept \\
+EN 50160 & LV supply voltage characteristics \\
+IEC 60364-7-722 & LV installations --- supplies for electric vehicles \\
+BS 7671 Section 722 (Reg.\ 722.531.3.101) & 30~mA RCD per charging point; DC $>$ 6~mA must not impair operation \\
+IEC 61008-1 / 61009-1 & RCCB / RCBO general rules; cl.~9.9.4 Type A test with 6~mA superimposed smooth DC \\
+IEC 62423 & Type F and Type B RCDs; Type B response to residual DC and to AC up to 1~kHz \\
+IEC 62955 & RDC-DD for Mode 3 EV charging; 6~mA smooth-DC threshold \\
+IEC 61851-1 / -23 & Mode 3 and Mode 4 charging architectures \\
+IEC 61557-8 & Insulation monitoring devices for IT systems \\
+IEC 60479-1 & Body-current / time zones underlying the 30~mA choice \\
+\bottomrule
+\end{tabularx}
+\caption{Standards referenced in this report.}
+\end{table}
+
+\begin{center}
+\vspace{1.2cm}
+{\color{accent}\rule{0.55\textwidth}{0.8pt}}\\[8pt]
+{\footnotesize\sffamily\color{gr}
+Q1 of a four-part energy portfolio.\\
+Q2 --- Transformer K-factor derating and cable sizing under harmonic loading.\\
+Q3 --- Protection coordination and earthing system selection for EV depots.\\
+Q4 --- SCADA / IEC 61850 power-quality monitoring architecture.}
+\end{center}
+
+\end{document}
