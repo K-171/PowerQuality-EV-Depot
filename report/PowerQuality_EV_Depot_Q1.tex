@@ -13,6 +13,7 @@
 \usepackage[left=2.5cm,right=2.5cm,top=2.8cm,bottom=2.6cm]{geometry}
 \usepackage{graphicx}
 \usepackage{float}
+\usepackage{eurosym}
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
@@ -110,7 +111,8 @@ earth leakage.
 {\sffamily\color{gr} Q1 Energy Portfolio \quad$\cdot$\quad July 2026 (revised December 2026)}
 \vfill
 {\footnotesize\sffamily\color{gr} All figures and numerical results in this report are reproducible from\\
-\texttt{src/ahf\_thd\_simulation.py} and \texttt{src/rcd\_magnetics\_simulation.py} in the accompanying repository.}
+\texttt{src/ahf\_thd\_simulation.py}, \texttt{src/rcd\_magnetics\_simulation.py} and\\
+\texttt{src/depot\_sensitivity\_and\_tco.py} in the accompanying repository.}
 \end{center}
 \end{titlepage}
 
@@ -152,6 +154,8 @@ residual current devices. This report treats both, and shows where they intersec
         by control bandwidth and transport delay rather than assumed perfect.
   \item Simulation results, with a numerical verification of the FFT pipeline and a compliance check
         against IEEE 519-2022 and EN 50160.
+  \item The operating envelope ($\mathrm{THD}_I$ against TDD), the resonance of a capacitor bank at the PCC, and a
+        ten-year cost comparison between an AHF and active front ends.
   \item The magnetics of Type~A RCD blinding under smooth DC, a hysteretic core and fluxgate
         simulation, and a comparison of the
         Type~A + RDC-DD and Type~B architectures.
@@ -452,9 +456,9 @@ $I_{AHF,rms} = \sqrt{\sum_{h\geq2} g_h^2 I_h^2} = 158.4$~A rms (315~A peak). Spe
 200~A, the unit runs at \textbf{79~\% loading}.
 
 \begin{practicebox}
-\textbf{Never size an AHF at 100~\%.} Harmonic content rises as chargers de-rate at high state
-of charge, the depot load profile is not the design point, and headroom is what preserves the
-phase margin of the current loop. 75--85~\% is a defensible design target.
+\textbf{Never size an AHF at 100~\%.} The margin covers the uncertainty of the load spectrum, and headroom
+is what preserves the phase margin of the current loop. Full load is the sizing case: when chargers taper, the
+harmonic \emph{ratio} rises but the harmonic amperes fall (Section~5.4). 75--85~\% is a defensible design target.
 \end{practicebox}
 
 % ================================================================ CH 5 ======
@@ -595,6 +599,106 @@ contribution (1.36~\%).}
 \caption{Achieved attenuation per harmonic order. The monotonic degradation with $h$ is the
 direct signature of the transport delay $T_d$, not of insufficient converter rating.}
 \end{figure}
+
+\clearpage
+
+\section{Operating Envelope \& PFC Parallel Resonance}
+
+This section and Section~8.1 use \texttt{src/depot\_sensitivity\_and\_tco.py}, which imports the network, the load
+signature and the AHF of the reference case.
+
+\subsection*{$\mathrm{THD}_I$ against TDD}
+
+Both indices use the same harmonic currents. $\mathrm{THD}_I$ divides them by the present $I_1$; the TDD of
+IEEE~519 divides them by the fixed maximum demand current $I_L = 850$~A. During the high-SoC taper, every ratio
+$I_h/I_1$ is multiplied by $\lambda^{-b}$ at charging power $\lambda$, with $b = 0.45$ (range 0.30--0.60).
+\textbf{This is an engineering sensitivity assumption, not a datasheet curve.}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\textwidth]{../figures/fig8_load_and_soc_sweep.png}
+\caption{Left: $\mathrm{THD}_I$ and TDD without the AHF (bands: $b$ from 0.30 to 0.60). Right:
+$\mathrm{THD}_V$ at the PCC and AHF loading.}
+\end{figure}
+
+\begin{table}[H]\centering\small\sffamily
+\begin{tabular}{@{}lrrrrcr@{}}
+\toprule
+\textbf{Operating point} & $I_1/I_L$ & $\mathrm{THD}_I$ & \textbf{TDD} & $\mathrm{THD}_V$ & \textbf{Table 2} & \textbf{AHF load} \\
+\midrule
+12 chargers, 100~\% & 100~\% & 18.9~\% & 18.9~\% & 7.92~\% & FAIL & 79~\% \\
+6 chargers, 100~\%  & 50~\%  & 18.9~\% & 9.4~\%  & 4.62~\% & FAIL & 40~\% \\
+3 chargers, 100~\%  & 25~\%  & 18.9~\% & 4.7~\%  & 3.10~\% & PASS & 20~\% \\
+12 chargers, 25~\%  & 25~\%  & \textbf{35.2~\%} & \textbf{8.8~\%} & 4.39~\% & FAIL & 37~\% \\
+3 chargers, 25~\%   & 6~\%   & \textbf{35.2~\%} & \textbf{2.2~\%} & 2.40~\% & PASS & 9~\% \\
+\bottomrule
+\end{tabular}
+\caption{Selected operating points. Distortion figures and IEEE 519-2022 Table~2 verdict without the AHF; AHF
+loading with it.}
+\end{table}
+
+\begin{keybox}
+\textbf{The commissioning mistake.} With three chargers finishing their charge, the analyser shows
+$\mathrm{THD}_I = 35~\%$. TDD is 2.2~\%, $\mathrm{THD}_V$ is close to the 1.93~\% background and every Table~2
+criterion passes. The network responds to harmonic \emph{amperes}, which is what TDD measures.
+
+\medskip
+\textbf{The opposite mistake.} TDD does not excuse everything: without a filter this depot meets Table~2 only with
+three chargers or fewer at full power, and twelve chargers tapering together still give 8.8~\% against a 5~\% limit.
+\end{keybox}
+
+\subsection*{Capacitor bank at the PCC}
+
+A shunt bank and the source inductance form a parallel resonant circuit. Neglecting losses, the resonance falls on
+order $h$ for
+\eqbox{\begin{equation}
+Q_c(h) = \frac{U_{LL}^2}{h^2\,\omega_1 L_s}
+\;\Rightarrow\;
+Q_c(13) = 67.0,\;\; Q_c(11) = \mathbf{93.5},\;\; Q_c(7) = 231~\text{kVAR}
+\end{equation}}
+
+\begin{warnbox}[title={THE TRAP ON THIS DEPOT}]
+At full load the depot draws 572~kW and \textbf{about 92~kVAR}. A bank sized to cancel that demand lands almost
+exactly on the \textbf{11th harmonic} (93.5~kVAR). The usual 100~kVAR size resonates at 532~Hz ($h = 10.6$), close
+enough to multiply $\mathrm{THD}_V$ by four. The bank is not even needed: $\cos\varphi_1$ is already 0.987, and the rest
+of the power-factor gap is distortion, which a capacitor cannot correct.
+\end{warnbox}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\textwidth]{../figures/fig9_pfc_resonance.png}
+\caption{Left: driving-point impedance at the PCC. Right: $\mathrm{THD}_V$ and capacitor current ratio against bank
+size, at full load. The narrow peaks below 50~kVAR correspond to orders 17 to 25.}
+\end{figure}
+
+\begin{table}[H]\centering\small\sffamily
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{\textbf{Plain bank}} & \multicolumn{2}{c}{\textbf{7~\% detuned bank}} \\
+$Q_c$ & $\mathrm{THD}_V$ & $I_{C,rms}/I_{C,1}$ & $\mathrm{THD}_V$, AHF on & $\mathrm{THD}_V$ & $I_{C,rms}/I_{C,1}$ \\
+\midrule
+none      & 7.9~\%  & ---  & 2.7~\%  & 7.9~\% & --- \\
+50~kVAR   & 13.3~\% & 1.87 & 4.7~\%  & 7.1~\% & 1.05 \\
+\textbf{93.5~kVAR} & \textbf{55~\%} & \textbf{6.1} & 22~\% & 6.6~\% & 1.04 \\
+\textbf{100~kVAR}  & \textbf{31~\%} & \textbf{3.4} & 12~\% & \textbf{6.5~\%} & \textbf{1.04} \\
+150~kVAR  & 14.5~\% & 1.42 & 5.0~\%  & 6.0~\% & 1.03 \\
+231~kVAR  & 96~\%   & 6.8  & 34~\%   & 5.3~\% & 1.03 \\
+300~kVAR  & 20.6~\% & 1.57 & 6.6~\%  & 4.8~\% & 1.02 \\
+\bottomrule
+\end{tabular}
+\caption{Effect of the bank at full load. IEC 60831-1 allows a continuous capacitor current of 1.30 times the rated
+value. Damping: $R_s = 2$~m\ohm{}, $\tan\delta = 0.002$, reactor $X/R = 50$, 30~kW resistive auxiliary load. Without the
+auxiliary load the 100~kVAR and 93.5~kVAR plain banks give 35~\% and 159~\%.}
+\end{table}
+
+\textbf{Reading the large values.} The model is linear, with prescribed charger currents. Above roughly 15--20~\% a
+real bridge would react and a protection would trip: read ``this bank resonates'', not a predicted voltage.
+
+\begin{practicebox}
+\textbf{Specify detuned banks.} With $p = 7~\%$ the bank is tuned to $f_1/\sqrt{p} = 189$~Hz and is inductive above. No
+impedance peak remains above $h = 4$, and the capacitor current stays below 1.07 times its fundamental for every size
+up to 300~kVAR. The peak moves to 179~Hz (100~kVAR), harmless for balanced six-pulse loads. The reactor raises the
+capacitor voltage by 7.5~\%, so use units rated 440~V or more. \textbf{The AHF is not a substitute}: with a plain
+100~kVAR bank, $\mathrm{THD}_V$ stays at 12~\% with the filter running, because the bank also amplifies the background.
+\end{practicebox}
 
 \clearpage
 
@@ -1002,26 +1106,70 @@ harmonics and the required AHF rating. \textbf{It does not reduce earth leakage.
 
 \medskip
 The calculation to put in front of the client is (AHF capex + harmonic losses over the asset life) versus the
-AFE price premium, \textbf{with Type~B protection in both columns}.
+AFE price premium, \textbf{with Type~B protection in both columns}. Section~8.1 does it.
 \end{keybox}
+
+\section{Ten-Year Techno-Economic Trade-Off: AHF vs.\ Active Front End}
+
+\textbf{All costs are indicative European\,/\,Moroccan industrial orders of magnitude, not vendor quotes.} Horizon
+10~years, 5~\% real discount rate, 0.12~\euro/kWh, 2\,500 equivalent full-load hours per year. The AHF costs
+27~k\euro{} installed and loses 2.5~\% of its rated kVA. An AFE charger costs 3\,000~\euro{} more than a six-pulse one
+and is 0.5~\% less efficient than a diode bridge. Maintenance is 2~\% of the extra investment per year on both sides.
+
+\begin{table}[H]\centering\small\sffamily
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & \textbf{6-pulse + 200~A AHF} & \textbf{12 AFE chargers} \\
+\midrule
+Extra losses at full load & 3.57~kW & 2.87~kW \\
+\midrule
+Type~B protection (placeholder, identical) & 6\,000~\euro & 6\,000~\euro \\
+Investment & 27\,000~\euro & 36\,000~\euro \\
+Maintenance, net present cost & 4\,170~\euro & 5\,560~\euro \\
+Energy losses, net present cost & 8\,283~\euro & 6\,646~\euro \\
+\midrule
+\textbf{Total, net present cost} & \textbf{45\,453~\euro} & \textbf{54\,206~\euro} \\
+\bottomrule
+\end{tabular}
+\caption{Ten-year net present cost in the nominal case. Losses are counted above a diode front end drawing a purely
+active current.}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\textwidth]{../figures/fig10_tco_ahf_vs_afe.png}
+\caption{Left: cost breakdown in the nominal case. Right: AFE premium at which both options cost the same. The
+hatched band covers an AHF at 22 to 32~k\euro.}
+\end{figure}
+
+\begin{keybox}
+\textbf{Break-even AFE premium: about 2\,370~\euro{} per charger.} It ranges from 1\,950 to 2\,790~\euro{} for an AHF at 22
+to 32~k\euro, but only from 2\,300 to 2\,600~\euro{} over the whole range of 1\,500--4\,500~h/yr and
+0.08--0.20~\euro/kWh. The two options lose almost the same power, so energy cancels out. \textbf{The decision is a
+comparison of two purchase prices: ask for quotes.}
+
+\medskip
+No filter pays for itself on losses. The harmonic $I^2R$ loss in $R_s$ is 155~W without a filter, and the AHF
+consumes about twenty times more. It is bought for compliance.
+\end{keybox}
+
+\textbf{Not counted:} partial-load and standby losses, failures (one AHF is a single point of failure), floor space and
+transformer eddy losses. An AFE sold as ``$\mathrm{THD}_I < 5~\%$'' has no guaranteed margin against the 5~\% TDD
+limit: ask for the measured spectrum. Many recent DC fast chargers already have an active rectifier, in which case
+there is no premium to pay.
 
 \section{Limitations of this study}
 
-This is a \textbf{steady-state, single-phase-equivalent, frequency-domain} study. It
-deliberately does not model:
+This is a \textbf{steady-state, single-phase-equivalent, frequency-domain} study. Load variation, high-SoC taper and
+the resonance of a capacitor bank are now covered (Section~5.4), within two limits: the taper law is assumed, not
+measured, and the resonance model is linear. The study does not model:
 
 \begin{itemize}[leftmargin=1.4em,itemsep=2pt]
 \item \textbf{Unbalance and negative/zero-sequence effects.} The depot is assumed balanced;
 real depots are not. Triplen harmonics in the neutral are out of scope and are a genuine sizing
 issue for a four-wire busway.
-\item \textbf{Harmonic resonance with power-factor-correction capacitors.} If PFC capacitors
-are present, the parallel resonance $h_{res} \approx \sqrt{S_{sc}/Q_c}$ can amplify a nearby
-order by an order of magnitude. \textbf{Adding a capacitor bank to this model without checking
-$h_{res}$ would be a serious error.}
 \item \textbf{AHF closed-loop dynamics and stability.} A selective multi-resonant
-controller is assumed; $g_h$ and $\theta_h$ are prescribed, not derived from a controller design.
-\item \textbf{Charger current versus state of charge.} Harmonic content rises as chargers taper
-at high SoC; the spectrum here is a single operating point.
+controller is assumed; $g_h$ and $\theta_h$ are prescribed, not derived from a controller design. Its interaction
+with a capacitor bank is not studied.
 \item \textbf{Thermal derating.} Transformer K-factor derating and cable sizing under harmonic
 loading are the subject of the Q2 study.
 \end{itemize}
@@ -1035,6 +1183,11 @@ $\mathrm{THD}_I = 18.9~\%$ and drives the busbar to $\mathrm{THD}_V = 7.9~\%$. T
 selective resonant current loop and 60~$\mu$s residual transport delay brings the PCC to
 $\mathrm{THD}_V = 2.68~\%$ and satisfies every criterion, including the 3~\% project target. The utility
 background alone accounts for 1.93~\%, which is outside the depot's control.
+
+Two design rules follow from the sensitivity studies. Never install a plain capacitor bank on this busbar: the size
+that matches its reactive demand (about 92~kVAR) resonates on the 11th harmonic, while a 7~\% detuned bank does not.
+And choose between an AHF and active front ends on purchase price: with indicative costs, the AFE is the cheaper
+option below a premium of about 2\,370~\euro{} per charger.
 
 Three results generalise beyond this case: distortion at the PCC scales as $K_v/R_{sce}$ with an
 $h^2$-weighted load signature; AHF residual grows \emph{linearly} with harmonic order from
@@ -1065,7 +1218,9 @@ AHF rating & $I_{AHF,rms} = \sqrt{\sum_{h\geq2} g_h^2 I_h^2}$ & --- \\
 RCD field & $H = i_\Delta/l_e$, $\;l_e = \pi(OD+ID)/2$ & (6.1) \\
 RCD trip signal & $e_s = -N_s A_e \mu_0 \mu_\Delta(H)\,\mathrm{d}H/\mathrm{d}t$ & (6.2) \\
 Relative DC bias & $H_{DC}/H_{AC,pk} = I_{DC}/(\sqrt2 I_{\Delta n})$ & (6.3) \\
-PFC resonance & $h_{res} \approx \sqrt{S_{sc}/Q_c}$ & --- \\
+TDD & $\mathrm{TDD} = \sqrt{\sum_{h\geq2} I_h^2}\,/\,I_L$, $I_L$ = maximum demand current & --- \\
+PFC resonance & $Q_c(h) = U_{LL}^2/(h^2\omega_1 L_s)$, $\;h_{res} \approx \sqrt{S_{sc}/Q_c}$ & (5.1) \\
+Detuned bank & $f_{tune} = f_1/\sqrt{p}$ (189~Hz for $p = 7~\%$) & --- \\
 \bottomrule
 \end{tabularx}
 \caption{Formula summary for rapid reuse.}
@@ -1083,6 +1238,7 @@ IEC 61000-4-7 & 10-cycle measurement window; harmonic grouping \\
 IEC 61000-2-4 & Compatibility levels in industrial plants \\
 IEC 61000-3-12 & Origin of the $R_{sce}$ short-circuit ratio concept \\
 EN 50160 & LV supply voltage characteristics (95~\% of 10-min values over one week) \\
+IEC 60831-1 & LV shunt capacitors; continuous current up to 1.30 times rated \\
 IEC 60364-7-722 & LV installations --- supplies for electric vehicles \\
 BS 7671 Section 722 (Reg.\ 722.531.3.101) & 30~mA RCD per charging point; DC $>$ 6~mA must not impair operation \\
 IEC 61008-1 / 61009-1 & RCCB / RCBO general rules; cl.~9.9.3 Type A test with 6~mA superimposed smooth DC \\

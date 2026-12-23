@@ -294,8 +294,10 @@ The converter must supply the full rms of everything it cancels:
 I_AHF,rms = √( Σ_{h≥2} g_h²·I_h² )        →  158.4 A rms in this study
 ```
 
-Sized at 200 A → 79 % loading. **Never size an AHF at 100 %**: harmonic content rises as chargers
-de-rate at high state-of-charge, and headroom is what preserves the phase margin of the current loop.
+Sized at 200 A → 79 % loading. **Never size an AHF at 100 %**: the margin covers the
+uncertainty of the load spectrum, and headroom is what preserves the phase margin of the current loop. Full load is
+the sizing case: when chargers taper, the harmonic *ratio* rises but the harmonic amperes fall
+([`docs/04`](04_sensitivity_resonance_tco.md) §1).
 
 ---
 

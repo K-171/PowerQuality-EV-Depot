@@ -29,7 +29,8 @@ safety failure mode that travels with the same converters: **magnetic
 desensitisation ("blinding") of Type A residual current devices under smooth DC earth leakage.**
 
 The harmonic results are reproducible from `src/ahf_thd_simulation.py` and the RCD magnetics results from
-`src/rcd_magnetics_simulation.py`. At each run the first script verifies
+`src/rcd_magnetics_simulation.py`. The operating envelope, the capacitor-bank resonance and the ten-year cost come
+from `src/depot_sensitivity_and_tco.py`. At each run the first script verifies
 its own numerical / FFT pipeline by comparing the analytic phasor-domain THD with a `scipy.fft` computation
 on the synthesized waveform (agreement to **machine precision, Δ ≈ 1e-15**). That check proves the
 arithmetic, not the physics; circuit-level validation is the purpose of the Simulink and LTspice builds.
@@ -90,10 +91,12 @@ PowerQuality-EV-Depot-Q1/
 ├── docs/
 │   ├── 01_mathematical_model_and_simulation.md   THD derivations + Simulink/LTspice build guide
 │   ├── 02_rcd_blinding_explainer.md              Magnetics of Type A blinding + Type A/B comparison
-│   └── 03_linkedin_post.md                       Portfolio / outreach asset
+│   ├── 03_linkedin_post.md                       Portfolio / outreach asset
+│   └── 04_sensitivity_resonance_tco.md           Load envelope, PFC resonance, AHF vs AFE cost
 ├── src/
 │   ├── ahf_thd_simulation.py                  Harmonics + AHF model (numpy + scipy.fft)
 │   ├── rcd_magnetics_simulation.py            Type A blinding + Type B fluxgate (Jiles-Atherton)
+│   ├── depot_sensitivity_and_tco.py           THD_I vs TDD, capacitor resonance, 10-year cost
 │   └── requirements.txt
 ├── figures/
 │   ├── fig1_waveform_correction.png
@@ -103,9 +106,15 @@ PowerQuality-EV-Depot-Q1/
 │   ├── fig5_rcd_bh_loops.png
 │   ├── fig6_rcd_blinding_threshold.png
 │   ├── fig7_typeb_fluxgate.png
+│   ├── fig8_load_and_soc_sweep.png
+│   ├── fig9_pfc_resonance.png
+│   ├── fig10_tco_ahf_vs_afe.png
 │   ├── harmonic_spectrum.csv
 │   ├── rcd_blinding_curve.csv
-│   └── fluxgate_response.csv
+│   ├── fluxgate_response.csv
+│   ├── depot_load_sweep.csv
+│   ├── pfc_resonance_sweep.csv
+│   └── tco_comparison.csv
 └── report/
     ├── PowerQuality_EV_Depot_Q1.tex           LaTeX source
     └── PowerQuality_EV_Depot_Q1.pdf           Technical report
@@ -124,6 +133,7 @@ pip install -r src/requirements.txt
 
 python src/ahf_thd_simulation.py --plots --csv        # Part 1: harmonics, fig1-fig4
 python src/rcd_magnetics_simulation.py --plots --csv  # Part 2: RCD magnetics, fig5-fig7 (~20 s)
+python src/depot_sensitivity_and_tco.py --plots --csv # Load envelope, resonance, cost, fig8-fig10
 ```
 
 (`<your-handle>` is a placeholder: no GitHub remote is configured yet. Replace it once the repository is published.)
@@ -160,7 +170,7 @@ experiment in the repository.
 
 ---
 
-## The three results worth taking away
+## The five results worth taking away
 
 **1 — `THD_V ≈ K_v / R_sce`, and `K_v` is `h²`-weighted.**
 
@@ -226,6 +236,25 @@ Full magnetics treatment, including why the mechanism at 6 mA is **incremental p
 rather than bulk saturation to `B_s` (which would need ~750 mA), and how a Type B's fluxgate channel
 *weaponises* the same saturation: [`docs/02_rcd_blinding_explainer.md`](docs/02_rcd_blinding_explainer.md).
 
+**4 — The capacitor bank that matches this depot's reactive power resonates on the 11th harmonic.**
+
+The depot draws ≈ 92 kVAR at full load; the parallel resonance with `L_s` falls on h = 11 at **93.5 kVAR**. A plain
+100 kVAR bank resonates at 532 Hz: `THD_V` goes from 7.9 % to about **31 %** and the capacitor current to **3.4 times**
+its fundamental (limit 1.30, IEC 60831-1). With the AHF running, `THD_V` is still 12 %. The same bank with a 7 %
+detuning reactor (189 Hz) gives 6.5 % and 1.04. The bank is not needed anyway: cos φ₁ is already 0.987.
+
+![resonance](figures/fig9_pfc_resonance.png)
+
+**5 — AHF or active front end is a purchase-price question, not an energy question.**
+
+With indicative costs over ten years, the break-even AFE premium is **≈ 2 370 € per 60 kW charger** (1 950–2 790 € for an
+AHF at 22–32 k€). Both options lose about the same power, so utilisation and tariff move the result by only a few
+percent. These are orders of magnitude, not quotes.
+
+**And one commissioning trap:** three chargers finishing their charge can show `THD_I = 35 %` while `TDD` is 2.2 % and
+every IEEE 519 limit is met. `TDD` is not a free pass, though: without a filter this depot complies only with three
+chargers or fewer at full power. Details: [`docs/04_sensitivity_resonance_tco.md`](docs/04_sensitivity_resonance_tco.md).
+
 ---
 
 ## Numerical / FFT pipeline verification
@@ -285,6 +314,7 @@ Acceptance criteria for a validated Simulink model are listed in §6, Step 5.
 | **IEC 61000-2-4** | Compatibility levels in industrial plants |
 | **IEC 61000-3-12** | Origin of the `R_sce` short-circuit ratio concept |
 | **EN 50160** | LV supply voltage characteristics (95 % of 10-min values over one week) |
+| **IEC 60831-1** | LV shunt capacitors: 1.30 × rated current, continuous |
 | **IEC 60364-7-722** | LV installations — supplies for electric vehicles |
 | **BS 7671 Section 722** (Reg. 722.531.3.101) | 30 mA RCD per charging point; DC > 6 mA must not impair operation |
 | **IEC 61008-1 / 61009-1** | RCCB / RCBO general rules; cl. 9.9.3 Type A test with 6 mA superimposed smooth DC |
@@ -301,15 +331,15 @@ This is a **steady-state, single-phase-equivalent, frequency-domain** study. It 
 
 - **Unbalance and negative/zero-sequence effects.** The depot is assumed balanced; real depots are not.
   Triplen harmonics in the neutral are out of scope and are a genuine sizing issue for a 4-wire busway.
-- **Harmonic resonance with power-factor-correction capacitors.** If PFC capacitors are present, the
-  parallel resonance `h_res ≈ √(S_sc/Q_c)` can amplify a nearby order by an order of magnitude. Adding
-  a capacitor bank to this model without checking `h_res` would be a serious error.
+- **Non-linear behaviour at resonance.** The capacitor-bank study is linear, with prescribed charger currents and
+  assumed damping. It shows which banks resonate, not the voltage a real installation would reach.
 - **Real RCD trip curves.** The core model is rate-independent and leaves out the relay mechanics, the secondary
   circuit and the ribbon anneal of a given product. It has not been compared with measurements.
 - **AHF closed-loop dynamics and stability.** The model assumes a selective multi-resonant controller; `g_h` and `θ_h` are prescribed, not derived from a
   controller design. Use the Simulink model for stability work.
-- **Charger current as a function of state of charge.** Harmonic content rises as chargers taper at
-  high SoC; the spectrum here is a single operating point.
+- **Measured charger spectra.** The rise of `I_h/I_1` during the taper follows an assumed law (`λ^−0.45`, range
+  0.30–0.60), not a datasheet or a measurement.
+- **Real prices.** The ten-year comparison uses indicative costs and leaves out failures and partial-load losses.
 - **Thermal derating.** Transformer K-factor / factor-K derating and cable sizing under harmonic
   loading are the subject of Q2.
 
