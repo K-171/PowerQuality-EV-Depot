@@ -40,10 +40,20 @@ sits on the LV busbar behind an RCD, and DC-side insulation degradation can stil
 component into the PE conductor through the internal AC/DC path. **The AC-side RCD selection problem
 does not disappear at Mode 4; it just gets less attention.**
 
+> **Scope bridge between Part 1 and Part 2.** Part 1 models a **Mode 4** depot: `12 × 60 kW` DC fast chargers
+> (IEC 61851-23) with a galvanically isolated DC-DC output stage, so the vehicle side is an IT system
+> supervised by an IMD, and a vehicle-side insulation fault does not return through the AC-side RCD. The
+> **30 mA / IEC 62955 / BS 7671 Reg. 722.531.3.101** architecture discussed below governs **Mode 3** AC
+> charging posts, where the vehicle's on-board charger is connected directly to the AC circuit. On **Mode 4 AC
+> feeders** the same magnetics apply to faults on the rectifier side of the isolation barrier, but the
+> device is normally a feeder-level **Type B RCD of higher rating, commonly 100–300 mA**, chosen for fault
+> and fire protection and to ride through the standing leakage of the EMI filters. Many depots contain both
+> modes on one busbar, which is where the aggregation rule of §6.1 matters most.
+
 ### 1.3 Order of magnitude
 
 A single healthy vehicle typically leaks well under 1 mA DC. A degraded pack, or a depot with
-**twelve vehicles on one busbar**, aggregates: leakage currents from parallel loads **add
+**twelve Mode 3 posts on one busbar**, aggregates: leakage currents from parallel loads **add
 arithmetically in the PE conductor**. This is the depot-specific trap — twelve vehicles each leaking a
 "negligible" 1.5 mA present **18 mA of smooth DC** to a common upstream RCD.
 
@@ -87,11 +97,14 @@ H  =  ───────────  =  ───────               
 ```
 
 `l_e = π·(OD+ID)/2` is the mean magnetic path length. For a representative 40 A RCD toroid
-(OD 25 mm, ID 15 mm, height 10 mm): **`l_e = 62.8 mm`, `A_e ≈ 37.5 mm²`**, giving
+(OD 25 mm, ID 15 mm, height 10 mm): **`l_e = 62.8 mm`, `A_e = 37.5 mm²`**, giving
 
 ```
 H  =  0.0159 A/m per milliamp of residual current
 ```
+
+The geometric section is `10 mm × (25 − 15)/2 mm = 50 mm²`. A tape-wound nanocrystalline core is not solid
+metal: with a ribbon stacking (fill) factor of **0.75**, `A_e = 50 mm² × 0.75 = 37.5 mm²`.
 
 The secondary EMF that drives the trip mechanism is
 
@@ -141,7 +154,7 @@ the ratio of the DC leakage to the RCD's rated sensitivity.**
 | 30 mA | 212 % | **70.7 %** | 21.2 % | 7.1 % |
 | 60 mA | 424 % | **141 %** | 42.4 % | 14.1 % |
 
-Read the highlighted row: at **60 mA of smooth DC on a 30 mA RCD, the DC field exceeds the entire AC
+Read the last row: at **60 mA of smooth DC on a 30 mA RCD, the DC field exceeds the entire AC
 peak field.** The flux excursion never crosses zero — the core operates permanently in one quadrant.
 
 **Note the counter-intuitive consequence of (4): the more sensitive the RCD, the more vulnerable it is.**
@@ -282,7 +295,7 @@ detector with a single fixed threshold of 6 mA, built into the EVSE.
 | **Governing standard** | IEC 61008-1 / 61009-1 (Type A) **+** IEC 62955 (RDC-DD) | IEC 62423 (in addition to IEC 61008-1 / 61009-1) |
 | **AC sinusoidal residual** | ✅ Type A channel | ✅ |
 | **Pulsating DC residual** | ✅ Type A channel | ✅ |
-| **Pulsating DC on smooth DC** | ✅ up to **6 mA** superimposed (IEC 61008-1 cl. 9.9.4) | ✅ full range |
+| **Pulsating DC on smooth DC** | ✅ up to **6 mA** superimposed (IEC 61008-1 cl. 9.9.3) | ✅ full range |
 | **Smooth DC residual** | ⚠️ **Detected and disconnected at ≥ 6 mA — not *measured* or *protected against* beyond that.** The RDC-DD's job is to remove the supply *before* the Type A is compromised. | ✅ **Trips on smooth DC as a protective function**, with a defined `I_Δn` |
 | **Frequency range** | ≈ 50/60 Hz + pulsating DC | **Up to 1 000 Hz** (IEC 62423) — covers VSD and converter switching leakage |
 | **DC detection principle** | Fluxgate module, single 6 mA threshold | Fluxgate / magnetic modulator channel with graded response |
@@ -302,10 +315,10 @@ detector with a single fixed threshold of 6 mA, built into the EVSE.
 The single most important line in the table above is the second-to-last row.
 
 An RDC-DD guarantees that **one charger** contributes less than 6 mA of smooth DC. It says nothing
-about **twelve chargers on one busbar**. Leakage currents in the PE conductor sum arithmetically. Twelve
+about **twelve Mode 3 chargers on one busbar**. Leakage currents in the PE conductor sum arithmetically. Twelve
 compliant chargers each sitting at a perfectly legal 4 mA present **48 mA of smooth DC** to any shared
-upstream Type A RCD — eight times its qualification limit, and **141 % of the peak AC field** it is
-supposed to be sensing (row 4 of the table in §3, Step 2).
+upstream 30 mA Type A RCD — eight times its 6 mA qualification limit, and **113 % of the peak AC field** it is
+supposed to be sensing: by equation (4), `48 / (√2 × 30) = 113.1 %`. The flux excursion no longer crosses zero.
 
 ```
     ┌──────────────────────────────────────────────────────────────┐
@@ -352,11 +365,14 @@ The two halves of this study are not independent, and the connection is the part
    threshold. Combine it with smooth DC bias, and nuisance tripping and blinding become two ends of the
    same margin problem.
 
-3. **AHF sizing and RCD sizing share a root cause.** Both are driven by how non-linear the front end is.
-   An **active front end (AFE)** charger with `THD_I < 5 %` reduces the AHF rating *and* reduces
-   common-mode leakage. **Specifying better chargers is usually cheaper than mitigating worse ones** —
-   the calculation to put in front of the client is (AHF capex + Type B capex + losses) vs. the
-   AFE price premium.
+3. **The front-end choice pulls AHF sizing and RCD selection in opposite directions.** An **active front end
+   (AFE)** charger with `THD_I < 5 %` drastically cuts the low-frequency harmonics, and with them the AHF
+   rating. **It does not reduce earth leakage.** An AFE switches at 10–50 kHz with a higher `dv/dt` and usually
+   needs larger EMI Y-capacitors, so its **high-frequency common-mode earth leakage is typically higher**
+   than that of a diode front end. This reinforces the need for **Type B / HF-tolerant RCDs**, and for a check of
+   the standing leakage per feeder. Better chargers are often cheaper than mitigating worse ones, but
+   the comparison to put in front of the client is (AHF capex + losses) vs. (AFE price premium), with
+   **Type B protection in both columns**.
 
 ---
 
@@ -366,7 +382,7 @@ The two halves of this study are not independent, and the connection is the part
    sensitive RCDs.
 2. At 6 mA the mechanism is **incremental permeability collapse and flux asymmetry**, not bulk
    saturation to `B_s` (which needs several hundred mA). The 6 mA figure comes from the **qualification
-   margin** of IEC 61008-1 cl. 9.9.4, where a Type A must still trip with 6 mA of smooth DC superimposed.
+   margin** of IEC 61008-1 cl. 9.9.3, where a Type A must still trip with 6 mA of smooth DC superimposed.
 3. The failure is **silent**: the test button and a standard AC RCD tester both pass a blinded device.
 4. A Type B's fluxgate channel **exploits** saturation — DC breaks half-wave symmetry, which creates
    even harmonics, which are what the device measures.
@@ -377,7 +393,7 @@ The two halves of this study are not independent, and the connection is the part
 
 ## References
 
-- **IEC 61008-1** — *Residual current operated circuit-breakers without integral overcurrent protection (RCCBs) — Part 1: General rules*. Clause 9.9.4: Type A verification with superimposed smooth DC up to 6 mA.
+- **IEC 61008-1** — *Residual current operated circuit-breakers without integral overcurrent protection (RCCBs) — Part 1: General rules*. Clause 9.9.3: Type A verification with superimposed smooth DC up to 6 mA.
 - **IEC 61009-1** — *Residual current operated circuit-breakers with integral overcurrent protection (RCBOs)*
 - **IEC 62423** — *Type F and Type B residual current operated circuit-breakers…* (defines Type B: residual DC and residual AC up to 1 000 Hz; Type F: 10 mA smooth DC tolerance)
 - **IEC 62955** — *Residual direct current detecting device (RDC-DD) to be used for mode 3 charging of electric vehicles*. 6 mA smooth-DC threshold, chosen specifically so as not to impair an upstream Type A or Type F RCD.

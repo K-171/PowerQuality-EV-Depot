@@ -12,7 +12,7 @@ broken. Three options, in order of how well they perform:
 | Option | How | Engagement impact |
 |---|---|---|
 | **A — Sparkline in the post** (recommended) | Use the single-line Unicode block sparklines below. Block characters are uniform-width and survive proportional rendering. | Best. Renders everywhere, mobile included. |
-| **B — ASCII plot as image** | Screenshot the full ASCII block from the README on a dark terminal background, post as the image. | Very strong. "Terminal screenshot" reads as authentic engineering. |
+| **B — ASCII plot as image** | Screenshot the **ASCII DIAGRAM** block further down in this file (`docs/03_linkedin_post.md`) on a dark terminal background, post as the image. | Very strong. "Terminal screenshot" reads as authentic engineering. |
 | **C — ASCII plot in the first comment** | Post text-only, drop the ASCII in comment #1 with the repo link. | Weakest visually, but the comment also boosts reach. |
 
 The template below uses **Option A** inline, with **Option B** as the attached image.
@@ -35,39 +35,42 @@ Here's what a 590 kVA EV depot actually does to a 400 V busbar — and what it t
 A 3-phase AC/DC fast charger presents a six-pulse rectifier to the grid. It doesn't draw a sinusoid.
 It draws conduction blocks, rich in the characteristic orders h = 6k ± 1 — the 5th, 7th, 11th and 13th.
 
-Simulated on the reference case (400 V, 850 A, 1000 kVA / 6 % transformer):
+Simulated on the reference case (400 V, 850 A, MV grid + 1000 kVA / 6 % transformer + ~30 m LV feeder):
 
-▪ Load current ████▅▅▄▁▁▁▁▁▁▁▄▄▅███████ THD_I = 18.9 %
-▪ AHF inject. ▆▅▃▂█▅▁▇▆▄▃▄▆▇▁▄█▂▃▅▆▅▃▂ 158 A rms
-▪ Grid current ███▇▆▅▃▂▁▁▁▁▁▂▃▄▆▇█████ THD_I = 2.4 %
+▪ Load current █████▅▅▄▄▁▁▁▁▁▁▁▂▄▄▅▆███ THD_I = 18.9 %
+▪ AHF inject. ▅▆▅▃▂█▆▃▁▇▆▄▃▄▅▆▆▁▄▇▆▂▄▅ 158 A rms
+▪ Grid current ███▇▇▆▅▄▃▂▂▁▁▁▁▂▃▃▄▅▆▇██ THD_I = 2.4 %
 
 **THE ACTUAL PROBLEM**
 
 Current distortion is the symptom. Voltage distortion at the Point of Common Coupling is the problem,
 because every other user on that busbar is forced to accept it.
 
-THD_V went from 8.28 % (fails IEEE 519 and EN 50160) to 2.65 %.
+THD_V went from 7.92 % to 2.68 %. The starting point looks legal: a hair under the 8 % total limit of
+IEEE 519-2022 and EN 50160. It isn't. The 5th-harmonic voltage alone is 5.6 %, over IEEE 519's 5 %
+individual limit, and TDD and every current band I modelled are over the limit.
 
 The mechanism is one equation:
 
-THD_V ≈ K / R_sce, where K = √( Σ h²·(I_h/I₁)² )
+THD_V ≈ K_v / R_sce, where K_v = √( Σ h²·(I_h/I₁)² )
 
-Two things fall out of that h² weighting that are easy to miss:
+Two things fall out of that weighting that are easy to miss:
 
-1️⃣ K depends only on the load. R_sce (short-circuit ratio) depends only on the network. Same charger,
+1️⃣ K_v depends only on the load. R_sce (short-circuit ratio) depends only on the network. Same charger,
 weaker transformer, completely different compliance outcome.
 
-2️⃣ The 13th harmonic is 5× smaller than the 5th in current — and still contributes 29 % as much
-voltage distortion. **A THD_I number alone does not protect you.** This is exactly why IEEE 519
+2️⃣ The 13th harmonic is 5× smaller than the 5th in current — and still produces 54 % of its
+voltage. **A THD_I number alone does not protect you.** This is exactly why IEEE 519
 tabulates individual-order limits that tighten with order.
 
 **THE 6 dB/OCTAVE TRAP**
 
 An Active Harmonic Filter injects a phase-opposed image of the harmonic content. Textbook.
 
-But no converter is instantaneous. With a residual control delay T_d, the residual harmonic is:
+But no converter is instantaneous. Even a selective resonant controller, which removes the loop's phase lag
+at each harmonic, keeps a residual transport delay T_d. What is left of each harmonic is:
 
-|1 − e^{jθ}| = 2·|sin(θ/2)| ≈ h·ω₁·T_d
+|1 − e^{−jθ}| = 2·|sin(θ/2)| ≈ h·ω₁·T_d
 
 Read that carefully. **Residual distortion grows linearly with harmonic order — even for a filter
 with perfect gain.** 60 µs of delay buys you −20.5 dB on the 5th and only −6.8 dB on the 25th.
@@ -79,7 +82,10 @@ Which is why every AHF datasheet leads with 5th-harmonic performance and goes qu
 
 While the harmonics are on the phase conductors, something else is happening on the PE.
 
-EV chargers leak **smooth DC** to earth — from the on-board charger's DC stage, from a 400/800 V pack
+(Scope: the harmonic study is a Mode 4 DC depot. The 30 mA story below is about Mode 3 AC posts, often on
+the same site. Mode 4 AC feeders need the same thinking at 100–300 mA, Type B.)
+
+AC-charged EVs can leak **smooth DC** to earth — from the on-board charger's DC stage, from a 400/800 V pack
 with degraded insulation. A Type A RCD senses residual current through an ultra-soft magnetic toroid.
 Smooth DC applies a permanent one-directional bias to that core.
 
@@ -101,7 +107,7 @@ Two counter-intuitive consequences:
 device — and 42 % on a 10 mA one.
 
 ▪ **Leakage sums arithmetically in the PE.** Twelve chargers each at a perfectly legal 4 mA present
-48 mA to a shared upstream Type A. Per-charger RDC-DDs (IEC 62955) don't fix that. The upstream
+48 mA to a shared upstream 30 mA Type A: 113 % of its peak AC field. Per-charger RDC-DDs (IEC 62955) don't fix that. The upstream
 device has to be Type B.
 
 Which is the whole design rule in one line: **every RCD in series with a smooth-DC source must itself
@@ -119,10 +125,10 @@ transformer deliberately non-linear.
 
 ---
 
-Full package is open-source — the Python/scipy.fft model (analytic THD and FFT THD agree to machine
-precision), step-by-step Simulink and LTspice build guides, and the complete magnetics breakdown:
+Full package is open-source — the Python/scipy.fft model, a tested LTspice netlist that reproduces it,
+step-by-step Simulink and LTspice build guides, and the complete magnetics breakdown:
 
-🔗 github.com/<your-handle>/PowerQuality-EV-Depot-Q1
+🔗 github.com/<your-handle>/PowerQuality-EV-Depot-Q1   ← replace `<your-handle>` before posting (no GitHub remote is configured yet)
 
 Q1 of my energy portfolio. Q2 is transformer K-factor derating and cable sizing under harmonic loading.
 
@@ -152,7 +158,7 @@ Here's the physics — and why it matters on every EV charging installation bein
 
 ---
 
-## ▶ ASCII DIAGRAM (Option B — screenshot this, or use in the README)
+## ▶ ASCII DIAGRAM (Option B — screenshot this block)
 
 ```
  ACTIVE HARMONIC FILTER -- WAVEFORM CORRECTION AT THE PCC
@@ -160,63 +166,61 @@ Here's the physics — and why it matters on every EV charging installation bein
 
  [1] LOAD CURRENT  --  six-pulse rectifier, THD_I = 18.89 %
      +1109 A
-##########                                          ########
-         ##                                        ##
-          ##                                       #
-           #                                      ##
+##########                                           #######
+         ##                                         ##
+          ##                                       ##
+           #                                       #
            ##                                    ##
 ------------########----------------------########----------  0
                    ##                    ##
-                    ##                   #
-                     #                  ##
+                    #                   ##
+                    ##                  #
                      ##                ##
                       ##################
-     -1109 A          <-- flat top, CF = 1.28 (< sqrt2)
-
-                          +  (phase-opposed injection)
+     -1109 A   <-- flat top, CF = 1.282 (< sqrt2)
 
  [2] AHF INJECTED CURRENT  --  158 A rms, 315 A peak
      +315 A
-           ###                                   ##
-           # #                                  ###
-           # ##      ####            ####      ## #
-###        #  ##     #  ##          ##  #      #  #
-  ###      #   #     #   ##        ##   #     ##  ##     ###
-----##----##---##----#----##------##----##---##----#----##--  0
-     ##   #     ##  ##     #### ###      #   #     #   ##
-      ##  #      #  #         ###        #  ##     #  ##
-       ####      ## #                    # ##      ####
-                  ###                    # #
-                   ##                    ###
-     -315 A       <-- the exact harmonic image, inverted
-
-                          =  (KCL at the injection node)
+            ##                                   ##
+            ###       #                #        ####
+           ## #      ####            ####       #  #
+ ###       #   #     #  ##          ##  #      #   #
+## ###     #   #     #   ##        ##   #     ##   #       #
+-----##----#----#----#----##-----###----#-----#----#-----##-  0
+      ##   #    ##   #     ### ###       #   #      #   ##
+       ## ##     #  #        ###         #  ##      #  ##
+        ###      ## #                    #  #       ####
+         ##       ###                    # #         #
+                   ##                     ##
+     -315 A   <-- inverted harmonic image, 60 us late
 
  [3] RESULTING GRID CURRENT  --  THD_I = 2.41 %
      +1202 A
-#######                                                #####
-      ####                                          ####
-         ###                                       ##
-           ###                                  ####
-             ###                               ##
+#######                                                  ###
+      ####                                            ####
+         ###                                       ####
+           ###                                   ###
+             ###                               ###
 ---------------###---------------------------###------------  0
                  ##                        ###
-                  ####                   ###
-                     ##                ###
-                      ####          ####
-                         ############
-     -1202 A             <-- CF = 1.413 -> sqrt(2), a sinusoid
+                   ##                   ####
+                    ####              ###
+                       ####        ####
+                          #########
+     -1202 A   <-- CF = 1.413, close to sqrt(2)
 
- ---------------------------------------------------------------
+ ----------------------------------------------------------------
   THD_I  18.89 %  ->   2.41 %      ( -87.2 % )
-  THD_V   8.28 %  ->   2.65 %      ( -68.0 % )   IEEE 519: FAIL -> PASS
- ---------------------------------------------------------------
-  Residual floor: 1.93 % of the 2.65 % is background distortion
-  imported from the MV supply. No depot-side filter can remove it.
+  THD_V   7.92 %  ->   2.68 %      ( -66.2 % )
+  IEEE 519-2022: FAIL (V5, TDD, all I_h bands) -> PASS
+ ----------------------------------------------------------------
+  MV background alone: 1.93 %.  Depot alone, filtered: 1.36 %.
+  They add as phasors, not in quadrature. A load-current filter
+  cannot remove the imported part.
 ```
 
 *(Waveforms are rendered directly from the simulation output — not drawn by hand.
-Regenerate with `python src/ahf_thd_simulation.py`.)*
+Regenerate with `python src/ahf_thd_simulation.py --ascii`.)*
 
 ---
 
