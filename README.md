@@ -85,7 +85,7 @@ steady-state operating point with them. `I_L = I₁` at rated depot load, so TDD
 ## Repository structure
 
 ```
-PowerQuality-EV-Depot-Q1/
+PowerQuality-EV-Depot/
 ├── README.md                                  ← you are here
 ├── LICENSE
 ├── docs/
@@ -116,17 +116,23 @@ PowerQuality-EV-Depot-Q1/
 │   ├── pfc_resonance_sweep.csv
 │   └── tco_comparison.csv
 └── report/
-    ├── PowerQuality_EV_Depot_Q1.tex           LaTeX source
-    └── PowerQuality_EV_Depot_Q1.pdf           Technical report
+    ├── PowerQuality_EV_Depot_Q1.tex              Full report, LaTeX source
+    ├── PowerQuality_EV_Depot_Q1.pdf              Full report (33 pages)
+    ├── PowerQuality_EV_Depot_Q1_IEEE_Paper.tex   Technical paper, LaTeX source
+    └── PowerQuality_EV_Depot_Q1_IEEE_Paper.pdf   Technical paper (8 pages, IEEE two-column format)
 ```
+
+**Two documents, same results.** The [full report](report/PowerQuality_EV_Depot_Q1.pdf) contains every derivation, table and
+design note. The [technical paper](report/PowerQuality_EV_Depot_Q1_IEEE_Paper.pdf) is a condensed version in the IEEE
+two-column layout. It has not been submitted to, or reviewed by, the IEEE.
 
 ---
 
 ## Quick start
 
 ```bash
-git clone https://github.com/<your-handle>/PowerQuality-EV-Depot-Q1.git
-cd PowerQuality-EV-Depot-Q1
+git clone https://github.com/K-171/PowerQuality-EV-Depot.git
+cd PowerQuality-EV-Depot
 
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r src/requirements.txt
@@ -135,8 +141,6 @@ python src/ahf_thd_simulation.py --plots --csv        # Part 1: harmonics, fig1-
 python src/rcd_magnetics_simulation.py --plots --csv  # Part 2: RCD magnetics, fig5-fig7 (~20 s)
 python src/depot_sensitivity_and_tco.py --plots --csv # Load envelope, resonance, cost, fig8-fig10
 ```
-
-(`<your-handle>` is a placeholder: no GitHub remote is configured yet. Replace it once the repository is published.)
 
 Parametric exploration:
 

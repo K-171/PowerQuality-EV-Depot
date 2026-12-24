@@ -1,0 +1,545 @@
+% Condensed technical paper. Every number comes from PowerQuality_EV_Depot_Q1.tex and ../figures/*.csv.
+% Build: pdflatex PowerQuality_EV_Depot_Q1_IEEE_Paper.tex  (twice)
+\documentclass[journal,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{eurosym}
+\usepackage{microtype}
+\usepackage{flushend}
+\usepackage[hidelinks,pdftitle={Harmonic Mitigation, Parallel Capacitor Resonance, and Residual Current Device
+Blinding in High-Power EV Charging Depots},pdfauthor={Iliass Kaouachi}]{hyperref}
+\graphicspath{{../figures/}}
+\newcommand{\THDI}{\mathrm{THD}_I}
+\newcommand{\THDV}{\mathrm{THD}_V}
+\newcommand{\TDD}{\mathrm{TDD}}
+\newcommand{\ohm}{\ensuremath{\Omega}}
+\newcommand{\widefig}[3]{\begin{figure*}[!t]\centering\includegraphics[width=\textwidth]{#1}%
+\caption{#3}\label{#2}\end{figure*}}
+
+\emergencystretch=1em
+
+\begin{document}
+
+\title{Harmonic Mitigation, Parallel Capacitor Resonance, and Residual Current Device Blinding in High-Power EV
+Charging Depots}
+\author{Iliass~Kaouachi%
+\thanks{I. Kaouachi is with ENSAM Mekn\`es, Morocco (Electromechanical Engineering and Industrial Digitalization).}%
+\thanks{Code, data and full report:\hfil\break\protect\url{https://github.com/K-171/PowerQuality-EV-Depot}}%
+\thanks{This is an independent student paper set in the IEEE two-column layout. It has not been submitted to, or
+reviewed by, the IEEE.}}
+\markboth{Q1 Energy Portfolio --- Technical Paper, December~2026}{Kaouachi: Harmonics, Resonance and RCD Blinding in
+EV Charging Depots}
+\maketitle
+
+\begin{abstract}
+Three-phase EV chargers with six-pulse front ends distort the supply voltage and can leak smooth DC into the protective
+earth. This paper studies both effects on one reference depot: twelve 60~kW chargers, 590~kVA, 400~V. A phasor model
+with a causal active harmonic filter (AHF) shows that a 200~A unit reduces the current distortion from 18.89~\% to
+2.41~\% and the voltage distortion at the point of common coupling from 7.92~\% to 2.68~\%, against a utility
+background of 1.93~\%. When chargers taper at high state of charge, $\THDI$ rises to about 35~\% while the total demand
+distortion falls, so $\THDI$ alone is a misleading commissioning criterion. A capacitor bank sized for the depot's own
+reactive demand (about 92~kVAR) resonates on the 11th harmonic (93.5~kVAR); 7~\% detuning removes the problem. A
+Jiles--Atherton core model shows that 48~mA of smooth DC raises the trip current of a 30~mA Type~A residual current
+device to 52.6~mA for a sinusoidal fault and 108.8~mA for a pulsating one, while a simulated Type~B fluxgate channel
+reads the same DC linearly at 16.9~mV/mA. With indicative costs, active front ends are cheaper than an AHF over ten years
+only below a premium of about 2\,370~\euro{} per charger. The results are numerical; none has been validated on hardware.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Active harmonic filters, capacitor banks, electric vehicle charging, harmonic resonance, magnetic hysteresis, power
+quality, residual current devices, total demand distortion.
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\IEEEPARstart{A}{} charging depot concentrates many identical rectifiers on one low-voltage busbar. With six-pulse
+front ends, the balanced three-wire load draws current harmonics of orders $h = 6k\pm1$. These currents flow through the
+source impedance and distort the voltage of every user connected to the point of common coupling (PCC). Limits
+apply to both: IEEE~Std~519-2022 restricts voltage and current distortion \cite{ieee519}, and EN~50160 describes the
+voltage a public network must supply \cite{en50160}.
+
+The same converters create a second, less visible problem. Their DC side can leak \emph{smooth} direct current into the
+protective earth. That current biases the magnetic core of a Type~A residual current device (RCD) and raises its trip
+threshold, an effect known as blinding. The two problems are usually treated by different people, although one choice,
+the front end of the charger, affects both.
+
+\subsection{Scope: Mode 4 and Mode 3}
+
+The harmonic study models a \emph{Mode~4} depot: DC chargers with a galvanically isolated output, so the vehicle side is an
+IT system supervised by an insulation monitoring device \cite{iec61851}. The 30~mA protection rules, with a 6~mA
+DC detector (RDC-DD) in the charging station \cite{iec62955} or a Type~B RCD, apply to \emph{Mode~3} AC posts
+\cite{iec60364}. On the AC feeders of Mode~4 chargers the same magnetics apply to faults on the rectifier side of the
+isolation barrier, but the device is normally a Type~B RCD of higher rating, commonly 100--300~mA. Many depots contain both
+modes on one busbar, which is why both are treated here.
+
+\subsection{Reference System and Contributions}
+
+Table~\ref{tab:system} gives the reference system. The source impedance represents the MV grid, a 1000~kVA / 6~\%
+transformer and about 30~m of LV feeder. The paper contributes:
+\begin{enumerate}
+\item a harmonic model in which the filter is limited by its transport delay instead of being assumed ideal (Section~II);
+\item an operating envelope that separates $\THDI$ from TDD, and a capacitor resonance study on the same network
+(Section~III);
+\item a hysteretic model of RCD blinding that solves for the trip current instead of extrapolating it (Section~IV);
+\item a ten-year cost comparison between an AHF and active front ends (Section~V).
+\end{enumerate}
+
+\begin{table}[!t]
+\caption{Reference System}\label{tab:system}\centering\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Parameter & Value \\
+\midrule
+Nominal voltage & 400~V line-to-line, TN-S \\
+Fundamental current $I_1$ & 850~A ($12\times60$~kW, diversity 0.8) \\
+Source impedance & $R_s = 2.0$~m\ohm, $L_s = 45~\mu$H \\
+Short-circuit ratio $R_{sce}$ & 19 ($S_{sc} = 11.2$~MVA) \\
+Displacement factor at the PCC & 0.987 lagging \\
+Load harmonics, $h=5,7,11,13$ & 15.5, 8.9, 4.5, 3.2~\% of $I_1$ \\
+Load harmonics, $h=17,19,23,25$ & 1.9, 1.4, 0.9, 0.7~\% of $I_1$ \\
+Background $V_5, V_7, V_{11}, V_{13}$ & 1.5, 1.0, 0.5, 0.4~\% \\
+Background $V_{17}, V_{19}$ & 0.20, 0.15~\% (total 1.93~\%) \\
+AHF & 200~A, $f_{bw} = 2$~kHz, $T_d = 60~\mu$s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Harmonic Model and Active Filtering}
+
+\subsection{Distortion Indices and PCC Voltage}
+
+With rms harmonic magnitudes $I_h$, the total harmonic distortion of the current is referred to the present
+fundamental $I_1$, and the total demand distortion to the maximum demand current $I_L$:
+\begin{equation}
+\THDI = \frac{\sqrt{\sum_{h\ge2} I_h^2}}{I_1},\qquad
+\TDD = \frac{\sqrt{\sum_{h\ge2} I_h^2}}{I_L}.
+\label{eq:thd}
+\end{equation}
+At rated load $I_1 = I_L = 850$~A and the two are equal. At each order the PCC voltage is a \emph{phasor} sum of the
+background EMF $\bar E_h$ and the drop across the source impedance:
+\begin{equation}
+\bar V_h = \bar E_h - (R_s + jh\omega_1 L_s)\,\bar I_h .
+\label{eq:pcc}
+\end{equation}
+For a clean supply and $h\omega_1 L_s \gg R_s$ this reduces to a useful estimate,
+\begin{equation}
+\THDV \approx \frac{K_v}{R_{sce}},\qquad K_v = \sqrt{\sum_{h\ge2} h^2\left(\frac{I_h}{I_1}\right)^{2}},
+\label{eq:kv}
+\end{equation}
+which separates the load ($K_v = 1.2866$) from the network ($R_{sce} = 19.03$). It gives 6.76~\%, against 6.81~\% from
+\eqref{eq:pcc}. The weighting by $h$ matters: the 13th harmonic current is five times smaller than the 5th, yet it
+produces 54~\% of its voltage.
+
+\subsection{Causal Filter Model}
+
+The AHF is a shunt current source with a selective multi-resonant controller \cite{akagi,mattavelli}. A resonant pole at
+each order removes the steady-state phase lag of the current loop at that order. Two errors remain: a magnitude roll-off
+$g_h$ and a transport delay $T_d$ covering extraction, computation and PWM update. The current left in the grid is
+\begin{equation}
+\bar I_{g,h} = \bar I_h\left(1 - g_h e^{-j\theta_h}\right),
+\label{eq:ahf}
+\end{equation}
+\begin{equation}
+g_h = \frac{1}{\sqrt{1+(hf_1/f_{bw})^2}},\qquad \theta_h = h\omega_1 T_d .
+\end{equation}
+Even with perfect gain ($g_h = 1$) the residual is
+\begin{equation}
+A(h) = 2\left|\sin\frac{\theta_h}{2}\right| \approx h\omega_1 T_d ,
+\label{eq:delay}
+\end{equation}
+so it grows linearly with the order. With $T_d = 60~\mu$s the attenuation falls from 20.5~dB on the 5th to 6.8~dB on the
+25th (Table~\ref{tab:spectrum}). Halving the delay gains 5.9~dB on the 5th, whereas doubling the bandwidth gains almost
+nothing. A claim such as ``98~\% cancellation'' therefore means little unless the order is given. This conclusion holds for
+selective resonant controllers. A broadband first-order loop with the same bandwidth would add a group delay of about
+80~$\mu$s, more than the transport delay itself.
+
+\begin{table}[!t]
+\caption{Harmonic Spectrum at the PCC, Rated Load}\label{tab:spectrum}\centering\footnotesize
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Current [\% of $I_1$]} & Attenuation & \multicolumn{2}{c}{Voltage [\% of $V_1$]} \\
+$h$ & AHF off & AHF on & [dB] & AHF off & AHF on \\
+\midrule
+5  & 15.50 & 1.46 & $-20.5$ & 5.62 & 1.66 \\
+7  & 8.90  & 1.17 & $-17.6$ & 3.97 & 1.42 \\
+11 & 4.50  & 0.93 & $-13.7$ & 2.38 & 0.96 \\
+13 & 3.20  & 0.78 & $-12.3$ & 1.80 & 0.52 \\
+17 & 1.90  & 0.60 & $-10.0$ & 1.60 & 0.67 \\
+19 & 1.40  & 0.49 & $-9.1$  & 1.37 & 0.61 \\
+23 & 0.90  & 0.38 & $-7.5$  & 1.10 & 0.46 \\
+25 & 0.70  & 0.32 & $-6.8$  & 0.93 & 0.42 \\
+\midrule
+Total & 18.89 & 2.41 & & 7.92 & 2.68 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\widefig{fig2_fft_spectrum.png}{fig:spectrum}{Spectrum of the load current and of the grid current with the AHF running,
+computed with an FFT over ten cycles and normalized to $I_1$ (logarithmic scale). The attenuation worsens as the order
+increases, as predicted by \eqref{eq:delay}.}
+
+\subsection{Results}
+
+Table~\ref{tab:spectrum} and Fig.~\ref{fig:spectrum} show the spectrum. The filter supplies 158.4~A rms, which is 79~\% of
+its rating. The rms grid current falls from 865.0 to 850.2~A and the power factor rises from 0.970 to 0.987, the
+displacement factor alone.
+
+Table~\ref{tab:compliance} compares the results with the limits. Without a filter, $\THDV$ is 7.92~\%: just under the 8~\%
+limit, with no usable margin. The depot nevertheless fails IEEE~519 on the individual 5th-harmonic voltage, on TDD and on
+every current band checked. With the filter it meets every criterion, including the project target of 3~\%.
+
+The residual 2.68~\% should be read together with the background. The supply alone contributes 1.93~\%, and on a clean supply the
+filtered depot would reach 1.36~\%. The two do not combine as a root sum of squares, which would give 2.36~\%,
+because \eqref{eq:pcc} adds phasors. An AHF that compensates the load current cannot remove imported distortion. The
+background should be measured before a $\THDV$ value is written into a filter specification.
+
+\begin{table}[!t]
+\caption{Compliance at Rated Load (IEEE Std 519-2022, $I_{sc}/I_L < 20$)}\label{tab:compliance}\centering\footnotesize
+\begin{tabular}{@{}lrll@{}}
+\toprule
+Criterion & Limit [\%] & AHF off [\%] & AHF on [\%] \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Table 1, voltage ($V \le 1$~kV)}} \\
+$\THDV$ & 8.0 & 7.92 pass & 2.68 pass \\
+Largest $V_h$ & 5.0 & 5.62 \textbf{fail} & 1.66 pass \\
+\multicolumn{4}{@{}l}{\emph{Table 2, current}} \\
+TDD & 5.0 & 18.89 \textbf{fail} & 2.41 pass \\
+$h < 11$ & 4.0 & 15.50 \textbf{fail} & 1.46 pass \\
+$11 \le h < 17$ & 2.0 & 4.50 \textbf{fail} & 0.93 pass \\
+$17 \le h < 23$ & 1.5 & 1.90 \textbf{fail} & 0.60 pass \\
+$23 \le h < 35$ & 0.6 & 0.90 \textbf{fail} & 0.38 pass \\
+\midrule
+Project target, $\THDV$ & 3.0 & 7.92 \textbf{fail} & 2.68 pass \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Verification}
+
+Each distortion value is computed twice, from the phasors and with an FFT of the synthesized waveform over a ten-cycle
+rectangular window, as in IEC~61000-4-7 \cite{iec61000}. The two agree to about $10^{-15}$. This checks the arithmetic only,
+since both start from the same phasors. As a separate circuit-level check, an LTspice netlist with prescribed
+currents and a clean supply returns $\THDI = 2.413$~\% and $\THDV = 1.364$~\% with the filter on, against 2.413~\% and
+1.36~\% here.
+
+\section{Operating Envelope and Capacitor Resonance}
+
+\widefig{fig8_load_and_soc_sweep.png}{fig:envelope}{Operating envelope. Left: $\THDI$ and TDD without the AHF; the bands
+cover taper exponents from 0.30 to 0.60. Right: voltage distortion at the PCC and AHF loading.}
+
+\subsection{\texorpdfstring{$\THDI$}{THD\_I} Against TDD}
+
+Two mechanisms reduce the depot load: chargers are switched off, or they taper at high state of charge. Switching off
+scales all currents together, so $\THDI$ stays at 18.89~\%. During the taper the conduction blocks of a rectifier
+shorten and the harmonic ratios rise. This is represented by
+\begin{equation}
+\frac{I_h}{I_1}(\lambda) = \lambda^{-b}\,\frac{I_h}{I_1}(1),\qquad b = 0.45 ,
+\label{eq:taper}
+\end{equation}
+where $\lambda$ is the per-unit charging power. The exponent is an engineering assumption, varied from 0.30 to 0.60; it is
+neither a datasheet curve nor a fit.
+
+\begin{table}[!t]
+\caption{Selected Operating Points Without AHF}\label{tab:envelope}\centering\footnotesize
+\begin{tabular}{@{}lrrrrc@{}}
+\toprule
+Chargers, power & $I_1/I_L$ & $\THDI$ & TDD & $\THDV$ & Table 2 \\
+\midrule
+12, 100~\% & 100~\% & 18.9~\% & 18.9~\% & 7.92~\% & fail \\
+6, 100~\%  & 50~\%  & 18.9~\% & 9.4~\%  & 4.62~\% & fail \\
+3, 100~\%  & 25~\%  & 18.9~\% & 4.7~\%  & 3.10~\% & pass \\
+12, 25~\%  & 25~\%  & 35.2~\% & 8.8~\%  & 4.39~\% & fail \\
+3, 25~\%   & 6~\%   & 35.2~\% & 2.2~\%  & 2.40~\% & pass \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:envelope} and Table~\ref{tab:envelope} show two opposite mistakes. The first is to raise an alarm on
+$\THDI$. With three chargers finishing their charge the analyzer shows 35~\%, almost twice the full-load value, although TDD is
+2.2~\%, $\THDV$ is close to the background and every IEEE~519 current criterion is met. The network responds to harmonic
+amperes, which is what TDD measures. The second mistake is to treat TDD as a free pass. Without a filter, this depot meets
+Table~2 of the standard only with three chargers or fewer at full power, and twelve chargers tapering together still give a
+TDD of 8.8~\% against a limit of 5~\%.
+
+The harmonic current in amperes varies as $\lambda^{1-b}$ and therefore falls during the taper. Full load remains the sizing
+case of the AHF, whose loading drops from 79~\% to 37~\% when the twelve chargers taper to 25~\% power.
+
+\subsection{Resonance With a Capacitor Bank}
+
+\widefig{fig9_pfc_resonance.png}{fig:resonance}{Capacitor bank at the PCC. Left: driving-point impedance without a bank,
+with plain banks and with a 7~\% detuned bank. Right: voltage distortion and capacitor current ratio against bank size at
+full load. The dash-dotted lines mark the 8~\% and 1.30 limits.}
+
+A shunt bank of reactive power $Q_c$ forms a parallel resonant circuit with the source inductance. The impedance seen by the
+charger harmonics becomes $Z_{PCC} = Z_s \parallel Z_{bank}$, and without losses its peak falls on order $h$ when
+\begin{equation}
+Q_c(h) = \frac{U_{LL}^2}{h^2\omega_1 L_s} .
+\label{eq:qc}
+\end{equation}
+For this network $Q_c$ is 67.0~kVAR for $h=13$, \textbf{93.5~kVAR for $h=11$} and 231~kVAR for $h=7$. At full load the depot
+draws 572~kW and about 92~kVAR. A bank chosen to cancel that demand therefore lands almost exactly on the 11th harmonic.
+The usual 100~kVAR size resonates at 532~Hz ($h = 10.6$), which is still close enough to be harmful.
+
+The model includes damping: $R_s$, a capacitor loss tangent of 0.002, a detuning reactor with $X/R = 50$ and a 30~kW
+resistive auxiliary load. Table~\ref{tab:resonance} and Fig.~\ref{fig:resonance} give the results. The plain 100~kVAR bank
+raises $\THDV$ from 7.9 to 31~\% and the capacitor current to 3.4 times its fundamental, against a permissible
+continuous value of 1.30 times the rated current \cite{iec60831}. Without the auxiliary load the same bank gives 35~\%, and the
+93.5~kVAR bank 159~\% instead of 55~\%: the height of a peak depends on the damping, its position does not. The model is
+linear with prescribed charger currents. Above roughly 15--20~\% a real bridge would react and a protection would trip, so
+these values mean ``the bank resonates'' and are not predicted voltages.
+
+\begin{table}[!t]
+\caption{Effect of a Capacitor Bank at Full Load}\label{tab:resonance}\centering\footnotesize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Plain bank} & \multicolumn{2}{c}{7~\% detuned bank} \\
+$Q_c$ [kVAR] & $\THDV$ & $I_{C}/I_{C,1}$ & $\THDV$, AHF on & $\THDV$ & $I_{C}/I_{C,1}$ \\
+\midrule
+0    & 7.9~\%  & ---  & 2.7~\% & 7.9~\% & ---  \\
+50   & 13.3~\% & 1.87 & 4.7~\% & 7.1~\% & 1.05 \\
+\textbf{93.5} & \textbf{55~\%} & \textbf{6.1} & 22~\% & 6.6~\% & 1.04 \\
+\textbf{100}  & \textbf{31~\%} & \textbf{3.4} & 12~\% & \textbf{6.5~\%} & \textbf{1.04} \\
+150  & 14.5~\% & 1.42 & 5.0~\% & 6.0~\% & 1.03 \\
+231  & 96~\%   & 6.8  & 34~\%  & 5.3~\% & 1.03 \\
+300  & 20.6~\% & 1.57 & 6.6~\% & 4.8~\% & 1.02 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The AHF is not a remedy. With the plain 100~kVAR bank, $\THDV$ is still 12~\% when the filter runs, because the bank also
+amplifies the background and the filter residual. The remedy is a series reactor with $p = X_L/X_C = 7~\%$. The branch is
+then tuned to $f_1/\sqrt{p} = 189$~Hz and is inductive above that frequency. No impedance peak remains above $h = 4$, and the
+capacitor current stays below 1.07 times its fundamental for every size up to 300~kVAR. The peak moves to 179~Hz for
+100~kVAR, which is harmless for balanced six-pulse loads. The reactor raises the capacitor voltage by 7.5~\%, so capacitors rated
+440~V or more are needed.
+
+It is also worth asking whether a bank is needed at all. The displacement factor is already 0.987. The remaining
+power-factor gap is distortion, which a capacitor cannot correct.
+
+\section{RCD Blinding Under Smooth DC}
+
+\subsection{Mechanism}
+
+\widefig{fig5_rcd_bh_loops.png}{fig:loops}{Jiles--Atherton model of a Type~A toroid with a 30~mA rms sinusoidal fault. Left:
+major loop and steady-state minor loops under increasing smooth DC. Right: open-circuit secondary EMF over one cycle.}
+
+The core of a Type~A RCD sums the currents of the live conductors. For a residual current $i_\Delta$ and a mean magnetic path
+$l_e$, the field and the secondary EMF are
+\begin{equation}
+H = \frac{i_\Delta}{l_e},\qquad
+e_s = -N_s A_e\,\mu_0\,\mu_\Delta(H)\,\frac{\mathrm{d}H}{\mathrm{d}t} .
+\label{eq:es}
+\end{equation}
+The signal is proportional to the \emph{incremental} permeability $\mu_\Delta$ at the operating point. Smooth DC adds a
+constant field that shifts this point. Relative to the peak field of a fault at rated sensitivity $I_{\Delta n}$, the bias is
+\begin{equation}
+\frac{H_{DC}}{H_{AC,pk}} = \frac{I_{DC}}{\sqrt2\,I_{\Delta n}} ,
+\label{eq:bias}
+\end{equation}
+independent of the core geometry. It is 14.1~\% for 6~mA on a 30~mA device.
+
+Bulk saturation is not the mechanism at this level. For the toroid studied here ($l_e = 62.8$~mm, $A_e = 37.5$~mm$^2$)
+and $\mu_i = 80\,000$, reaching 1.2~T takes about 750~mA. What falls is $\mu_\Delta$. The 6~mA figure is a qualification
+value: IEC~61008-1 requires a Type~A device to trip on pulsating faults with 6~mA of superimposed smooth DC
+\cite{iec61008}.
+
+On a multi-post installation the leakage currents add arithmetically in the protective conductor. Twelve Mode~3 posts,
+each leaking 4~mA and each below the 6~mA threshold of its own RDC-DD, expose a shared upstream RCD to 48~mA. By
+\eqref{eq:bias} this is 113~\% of the peak field of a 30~mA fault.
+
+\subsection{Hysteretic Core Model}
+
+A hysteresis model is needed to turn this bias into a trip current. A single-valued curve such as
+$B = B_s\tanh(H/H_0)$, matched to the same initial permeability, predicts almost no loss at these fields. The Jiles--Atherton
+model \cite{jiles} is integrated here in the form
+\begin{equation}
+\frac{\mathrm{d}M}{\mathrm{d}H} = \frac{\chi}{1-\alpha\chi},\quad
+\chi = \frac{\max\!\left[\delta(M_{an}-M),0\right]}{k} + c\,\frac{\mathrm{d}M_{an}}{\mathrm{d}H_e} ,
+\label{eq:ja}
+\end{equation}
+with $H_e = H + \alpha M$, $\delta = \mathrm{sign}(\mathrm{d}H)$ and the Langevin function
+\begin{equation}
+M_{an} = M_s\left[\coth\!\left(\frac{H_e}{a}\right) - \frac{a}{H_e}\right].
+\end{equation}
+Clipping the irreversible term avoids negative permeability on minor loops. The nominal core has $B_s = 1.2$~T,
+$H_c = 0.47$~A/m, $B_r/B_s = 0.60$ and $\mu_i \approx 106\,000$, values representative of a soft nanocrystalline ribbon. The
+parameters were chosen on the shape of the loop only, before any blinding result was considered. Six other parameter
+sets that meet the same criteria provide an uncertainty range.
+
+The trip criterion is the peak-to-peak flux swing $\Delta B_{pp}$ that a rated fault produces without DC. The rectified
+volt-seconds of one cycle equal $2N_sA_e\Delta B_{pp}$, so a volt-second criterion gives the same threshold. For each $I_{DC}$
+the fault current that restores this swing is found by root-finding on steady-state loops. Fig.~\ref{fig:loops} shows how
+the minor loop climbs towards the knee and flattens as the DC increases.
+
+\subsection{Effective Trip Current}
+
+\widefig{fig6_rcd_blinding_threshold.png}{fig:trip}{Blinding under smooth DC. Left: effective incremental permeability
+relative to zero bias. Right: effective trip current of 10, 30 and 100~mA devices built on the same core; the shaded band
+is the range over the other admissible materials for the 30~mA device.}
+
+\begin{table}[!t]
+\caption{Effective Trip Current of a 30~mA Type~A Device [mA rms]}\label{tab:trip}\centering\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}rrlrl@{}}
+\toprule
+ & \multicolumn{2}{c}{Sinusoidal fault} & \multicolumn{2}{c}{Pulsating DC fault} \\
+$I_{DC}$ & Swing kept & Trip (range) & Swing kept & Trip (range) \\
+\midrule
+0~mA  & 100~\% & 30.0 & 100~\% & 30.0 \\
+6~mA  & 96~\%  & 30.7 (30.5--30.9) & 80~\% & 37.4 (35.5--39.7) \\
+30~mA & 38~\%  & 41.6 (39--43) & 41~\% & 71.9 (58--109) \\
+\textbf{48~mA} & 19~\% & \textbf{52.6} (49--54) & 28~\% & \textbf{108.8} (77--300) \\
+60~mA & 14~\%  & 60.3 (56--62) & 22~\% & 144.9 (91 to $>$700) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:trip} and Fig.~\ref{fig:trip} give the results. Three points stand out.
+
+\emph{1) At 6~mA the loss is modest.} It is 4~\% of the swing for a sinusoidal fault and 20~\% for a pulsating one of the
+same polarity. This is consistent with 6~mA being a qualification limit and not the point where protection disappears.
+
+\emph{2) The threshold cannot be extrapolated from the permeability.} At 48~mA the swing of a 30~mA sinusoidal fault has
+fallen to 19~\%. Dividing by this ratio would predict 157~mA. The solved value is 52.6~mA, because a larger AC fault swings
+the core back out of its biased region. A unipolar fault cannot do so, and its threshold runs away: 108.8~mA at 48~mA of
+DC, with a wide range. For some admissible materials there is no trip below 700~mA once the DC reaches 60~mA.
+
+\emph{3) Higher sensitivity is not always worse.} For sinusoidal faults, a 50~\% rise in threshold takes 17, 36 and more
+than 100~mA of DC for devices rated 10, 30 and 100~mA. The order follows \eqref{eq:bias}, though not in strict
+proportion. For pulsating faults the figures are 10, 12 and 5~mA: a 100~mA unipolar fault already works close to the knee.
+
+The 48~mA thresholds exceed the approximately 40~mA taken here as the start of zone AC-4 (curve $c_1$) for exposures
+beyond about 3~s \cite{iec60479}. The failure is also silent. The test button injects AC and only checks the mechanism, and a
+standard RCD tester is normally used with no vehicle connected, when the DC bias is absent.
+
+\subsection{Fluxgate Channel of a Type~B Device}
+
+A Type~B RCD \cite{iec62423} detects smooth DC with a separate channel, often a fluxgate, that turns saturation into a measurement.
+An oscillator drives a core symmetrically into saturation. Without DC the sense voltage has half-wave symmetry and
+contains odd harmonics only. Any DC breaks this symmetry and creates even harmonics.
+
+The same core model, driven at 2~kHz with 18~A/m peak (about $38\,H_c$), reproduces this behavior. At zero DC the even
+harmonics are at the numerical noise floor, below $-300$~dB. With DC, the demodulated second harmonic is signed and
+linear, \textbf{16.9~mV/mA} for 20 sense turns, within 0.04~\% up to $\pm30$~mA. At 6~mA it is 1.03~\% of the fundamental. The DC
+that costs the Type~A channel most of its signal is thus read directly. This is an ideal, noise-free channel; the resolution of
+a real one is set by electronics noise, core asymmetry and temperature drift.
+
+\section{Ten-Year Cost: AHF or Active Front End}
+
+\widefig{fig10_tco_ahf_vs_afe.png}{fig:tco}{Ten-year cost with indicative prices. Left: breakdown in the nominal case.
+Right: AFE premium at which both options cost the same; the hatched band covers an AHF at 22 to 32~k\euro.}
+
+An active front end (AFE) removes most low-frequency harmonics at the source, so it competes with the AHF. It does not reduce
+earth leakage. Its fast switching usually requires larger EMI capacitors, so high-frequency leakage is typically
+higher. Type~B protection is therefore counted in both options and cancels out of the comparison.
+
+The net present cost over $n = 10$ years at a real discount rate $r = 5$~\% is
+\begin{equation}
+C = C_0 + \sum_{y=1}^{n}\frac{m\,C_0 + P_{loss}\,T\,\pi}{(1+r)^y} ,
+\label{eq:npv}
+\end{equation}
+where $C_0$ is the extra investment, $m = 2$~\% the annual maintenance rate, $P_{loss}$ the extra losses, $T = 2500$~h the
+equivalent full-load hours per year and $\pi = 0.12$~\euro/kWh the tariff. The AHF costs 27~k\euro{} installed and loses 2.5~\% of
+its rated kVA. An AFE charger costs 3000~\euro{} more than a six-pulse one and is 0.5~\% less efficient than a diode bridge. All
+of these are \textbf{indicative European and Moroccan orders of magnitude, not quotes}.
+
+\begin{table}[!t]
+\caption{Ten-Year Net Present Cost, Nominal Case}\label{tab:tco}\centering\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & 6-pulse + 200~A AHF & 12 AFE chargers \\
+\midrule
+Extra losses at full load & 3.57~kW & 2.87~kW \\
+Type~B protection (placeholder) & 6\,000~\euro & 6\,000~\euro \\
+Investment & 27\,000~\euro & 36\,000~\euro \\
+Maintenance & 4\,170~\euro & 5\,560~\euro \\
+Energy losses & 8\,283~\euro & 6\,646~\euro \\
+\midrule
+\textbf{Total} & \textbf{45\,453~\euro} & \textbf{54\,206~\euro} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In the nominal case (Table~\ref{tab:tco}, Fig.~\ref{fig:tco}) the AHF option costs 45.5~k\euro{} and the AFE option
+54.2~k\euro. The more useful result is the break-even premium: \textbf{about 2\,370~\euro{} per charger}. Below it the AFE is
+cheaper. It moves from 1\,950 to 2\,790~\euro{} when the AHF costs 22 to 32~k\euro, but only from 2\,300 to 2\,600~\euro{} over the
+whole range of 1\,500--4\,500~h per year and 0.08--0.20~\euro/kWh. Both options lose almost the same power, so energy
+nearly cancels out. The decision is a comparison of two purchase prices, and quotes should be obtained before anything else.
+
+Neither option pays for itself on losses. The harmonic $I^2R$ loss in $R_s$ is 155~W without a filter, and the AHF
+consumes about twenty times more. It is bought for compliance. An AFE sold as ``$\THDI < 5$~\%'' has no guaranteed margin
+against the 5~\% TDD limit, so its measured spectrum should be requested. Many recent DC fast chargers already have an active
+rectifier, in which case there is no premium to pay.
+
+\section{Limitations, Design Rules and Conclusion}
+
+\subsection{Limitations}
+
+The study is steady-state, balanced and in the frequency domain. Its main limits are:
+\begin{itemize}
+\item \emph{No hardware validation.} The self-checks and the LTspice comparison verify the numerics, not a real depot or a
+real RCD.
+\item \emph{Assumed inputs.} The taper law \eqref{eq:taper}, the damping of the resonance and all costs are assumptions, stated as
+such and varied where possible.
+\item \emph{Linear resonance.} Charger currents do not react to the distorted voltage.
+\item \emph{Representative core.} The model has no eddy currents, relay mechanics or secondary burden. Real trip curves depend on
+the ribbon anneal and on the relay. The results show trends and orders of magnitude, not the trip current of a product.
+\item \emph{Not modeled:} unbalance and triplen harmonics in the neutral, closed-loop stability of the AHF (in particular
+near a capacitor bank), and thermal derating of the transformer and cables.
+\end{itemize}
+
+\subsection{Design Rules}
+
+\begin{enumerate}
+\item Measure the background distortion before specifying a filter, and specify AHF performance per harmonic order.
+\item Judge current distortion on TDD at the PCC. A high $\THDI$ at light load is not a fault in itself.
+\item Do not install a plain capacitor bank on such a busbar. If reactive compensation is needed, use a detuned bank.
+\item Every RCD in series with a potential source of smooth DC must itself tolerate DC, not only the one nearest the
+charger. A device shared by several charging posts should be Type~B.
+\item Choose between an AHF and active front ends on quoted prices and measured spectra, with the same RCD protection in both
+columns.
+\end{enumerate}
+
+\subsection{Conclusion}
+
+A 590~kVA six-pulse depot on a typical 1000~kVA transformer is just inside the total voltage distortion limit but fails
+IEEE~519 on the 5th-harmonic voltage and on current. A 200~A AHF brings it into compliance, with $\THDV = 2.68$~\%, and its
+performance is limited by delay rather than bandwidth. Two effects that a single full-load calculation would miss matter as much in practice: a
+capacitor bank matched to the depot's reactive demand resonates on the 11th harmonic, and the leakage of twelve compliant
+charging posts can raise the trip current of a shared 30~mA Type~A device well above its rating. Both have standard
+remedies, a 7~\% detuning reactor and a Type~B device. The next steps are a measured charger spectrum during the taper and a
+bench test of a biased RCD.
+
+\begin{thebibliography}{13}
+\bibitem{ieee519} \emph{IEEE Standard for Harmonic Control in Electric Power Systems}, IEEE Std 519-2022, 2022.
+\bibitem{en50160} \emph{Voltage Characteristics of Electricity Supplied by Public Electricity Networks}, EN 50160, CENELEC.
+\bibitem{iec61851} \emph{Electric Vehicle Conductive Charging System---Part 23: DC Electric Vehicle Supply Equipment}, IEC
+61851-23:2023, 2023.
+\bibitem{iec62955} \emph{Residual Direct Current Detecting Device (RDC-DD) to Be Used for Mode 3 Charging of Electric
+Vehicles}, IEC 62955:2018, 2018.
+\bibitem{iec60364} \emph{Low-Voltage Electrical Installations---Part 7-722: Requirements for Special Installations or
+Locations---Supplies for Electric Vehicles}, IEC 60364-7-722:2018, 2018.
+\bibitem{akagi} H.~Akagi, ``Active harmonic filters,'' \emph{Proc. IEEE}, vol.~93, no.~12, pp.~2128--2141, Dec. 2005.
+\bibitem{mattavelli} P.~Mattavelli, ``A closed-loop selective harmonic compensation for active filters,'' \emph{IEEE Trans.
+Ind. Appl.}, vol.~37, no.~1, pp.~81--89, Jan./Feb. 2001.
+\bibitem{iec61000} \emph{Electromagnetic Compatibility (EMC)---Part 4-7: Testing and Measurement Techniques---General Guide on
+Harmonics and Interharmonics Measurements and Instrumentation}, IEC 61000-4-7:2002+AMD1:2008, 2009.
+\bibitem{iec60831} \emph{Shunt Power Capacitors of the Self-Healing Type for AC Systems Having a Rated Voltage up to and
+Including 1000~V---Part 1: General}, IEC 60831-1:2014, 2014.
+\bibitem{iec61008} \emph{Residual Current Operated Circuit-Breakers Without Integral Overcurrent Protection for Household and
+Similar Uses (RCCBs)---Part 1: General Rules}, IEC 61008-1:2010+AMD1:2012+AMD2:2013, cl.~9.9.3 (since superseded by
+the 2024 edition).
+\bibitem{jiles} D.~C.~Jiles and D.~L.~Atherton, ``Theory of ferromagnetic hysteresis,'' \emph{J. Magn. Magn. Mater.},
+vol.~61, no.~1--2, pp.~48--60, Sep. 1986.
+\bibitem{iec60479} \emph{Effects of Current on Human Beings and Livestock---Part 1: General Aspects}, IEC 60479-1:2018, 2018.
+\bibitem{iec62423} \emph{Type F and Type B Residual Current Operated Circuit-Breakers With and Without Integral Overcurrent
+Protection for Household and Similar Uses}, IEC 62423:2009, 2009.
+\end{thebibliography}
+
+\end{document}

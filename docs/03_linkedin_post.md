@@ -129,7 +129,7 @@ transformer deliberately non-linear.
 Full package is open-source — the Python/scipy.fft model, a tested LTspice netlist that reproduces it,
 step-by-step Simulink and LTspice build guides, and the complete magnetics breakdown:
 
-🔗 github.com/<your-handle>/PowerQuality-EV-Depot-Q1   ← replace `<your-handle>` before posting (no GitHub remote is configured yet)
+🔗 github.com/K-171/PowerQuality-EV-Depot
 
 Q1 of my energy portfolio. Q2 is transformer K-factor derating and cable sizing under harmonic loading.
 
